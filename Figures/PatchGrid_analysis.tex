@@ -1,0 +1,162 @@
+
+\documentclass[a4paper,11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\geometry{margin=2.2cm}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{gray!5},
+  frame=single,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true
+}
+
+\title{Analyse détaillée de \texttt{PatchGrid.hh} et \texttt{PatchGrid.cc}}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section*{Fichiers analysés}
+
+\subsection*{\texttt{PatchGrid.hh}}
+\begin{lstlisting}[language=C++]
+#pragma once
+#include <vector>
+#include <cmath>
+
+struct PatchGrid {
+  int    Ntheta{36}, Nphi{72};
+  double R{2.5e-3};     // ATTENTION: ici en mm pour rester cohérent avec Geant4 (2.5 µm = 2.5e-3 mm)
+  double delta{2.0e-4}; // 0.2 µm = 2.0e-4 mm
+
+  std::vector<double> mu, theta, phi; // edges
+  static constexpr double twoPi = 2.0*M_PI;
+
+  void Build(int nTh, int nPh, double r_mm, double d_mm) {
+    Ntheta = nTh; Nphi = nPh; R = r_mm; delta = d_mm;
+    mu.resize(Ntheta+1); theta.resize(Ntheta+1); phi.resize(Nphi+1);
+    for (int k=0; k<=Ntheta; ++k) { mu[k] = 1.0 - 2.0*double(k)/double(Ntheta);
+                                    theta[k] = std::acos(mu[k]); }
+    for (int m=0; m<=Nphi; ++m) { phi[m] = twoPi*double(m)/double(Nphi); }
+  }
+
+  double DeltaOmega() const { return 4.0*M_PI / double(Ntheta*Nphi); }
+
+  inline void CenterAngles(int k, int m, double& thb, double& phb) const {
+    const double mu_bar = 0.5*(mu[k]+mu[k+1]); thb = std::acos(mu_bar);
+    phb = 0.5*(phi[m]+phi[m+1]);
+  }
+
+  inline void NormalAt(int k, int m, double n[3]) const {
+    double thb, phb; CenterAngles(k,m,thb,phb);
+    n[0] = std::sin(thb)*std::cos(phb);
+    n[1] = std::sin(thb)*std::sin(phb);
+    n[2] = std::cos(thb);
+  }
+
+  // mapping (theta,phi) -> (k,m)
+  inline void IndexOf(double thetaVal, double phiVal, int& k, int& m) const {
+    const double muVal = std::cos(thetaVal);
+    double phiNorm = phiVal;
+    while (phiNorm < 0)      phiNorm += twoPi;
+    while (phiNorm >= twoPi) phiNorm -= twoPi;
+
+    double x = 0.5*(1.0 - muVal) * double(Ntheta); // in [0,Ntheta]
+    k = int(std::floor(x));
+    if (k < 0) k = 0; if (k >= Ntheta) k = Ntheta-1;
+
+    double y = (phiNorm / twoPi) * double(Nphi);
+    m = int(std::floor(y));
+    if (m < 0) m = 0; if (m >= Nphi) m = Nphi-1;
+  }
+};
+\end{lstlisting}
+
+\subsection*{\texttt{PatchGrid.cc}}
+\begin{lstlisting}[language=C++]
+#include "PatchGrid.hh"
+// tout est inline / trivial ici ; fichier gardé pour extension future
+\end{lstlisting}
+
+\section{But et conception}
+\texttt{PatchGrid} définit une \textbf{grille angulaire} régulière en $(\theta,\varphi)$ destinée à discrétiser une calotte/sphère pour du scoring (fluence, densité de flux, etc.).
+Les paramètres $N_\theta$ et $N_\phi$ spécifient le nombre de bandes polaires et de secteurs azimutaux. Les grandeurs $R$ (rayon externe) et $\delta$ (épaisseur) sont conservées en \textbf{millimètres} pour cohérence avec Geant4 (CLHEP), facilitant l'usage conjoint avec des géométries micrométriques.
+
+\section{Binning polaire uniforme en solide}
+Le choix des bords de bin polaires repose sur $\mu=\cos\theta$ :
+\begin{align*}
+  \mu_k = 1 - 2\,\frac{k}{N_\theta}, \quad k=0,\dots,N_\theta,\qquad \theta_k = \arccos(\mu_k).
+\end{align*}
+Ainsi, chaque bande polaire couvre une aire solide identique pour tout $\varphi$ (uniformité en solide), ce qui est adapté à des distributions angulaires isotropes ou à des correspondances avec des tirages uniformes en $\cos\theta$.
+
+\section{Binning azimutal et edges}
+Les bords azimutaux sont linéaires :
+\(
+\phi_m = 2\pi\,\frac{m}{N_\phi},\ m=0,\dots,N_\phi.
+\)
+Les vecteurs \texttt{mu}, \texttt{theta}, \texttt{phi} stockent ces \emph{edges}. \texttt{CenterAngles(k,m,thb,phb)} calcule les angles centraux de chaque patch via une moyenne simple sur les bords adjacents : $\bar\mu = (\mu_k+\mu_{k+1})/2$, $\bar\phi = (\phi_m+\phi_{m+1})/2$.
+
+\section{Solide élémentaire}
+La surface élémentaire moyenne d'un patch vaut
+\(
+\Delta\Omega = \frac{4\pi}{N_\theta N_\phi},
+\)
+renvoyée par \texttt{DeltaOmega()}. Cette valeur est constante par construction (binning uniforme en $\mu$ et en $\phi$).
+
+\section{Indexation $(\theta,\varphi)\to(k,m)$}
+\texttt{IndexOf} normalise d'abord $\varphi$ dans $[0,2\pi)$, puis calcule :
+\begin{align*}
+  x &= \tfrac12(1-\cos\theta)\,N_\theta \in [0,N_\theta], & k &= \lfloor x \rfloor,\\
+  y &= \tfrac{\varphi}{2\pi}\,N_\phi \in [0,N_\phi], & m &= \lfloor y \rfloor,
+\end{align*}
+avec \textbf{saturation} sur les bords $k\in[0,N_\theta-1]$, $m\in[0,N_\phi-1]$. Cette formule est cohérente avec la définition des edges $\mu_k$ et $\phi_m$.
+
+\section{Vecteur normal moyen du patch}
+\texttt{NormalAt(k,m,n)} renvoie la normale unitaire au centre du patch :
+\(
+n=(\sin\bar\theta\cos\bar\phi,\ \sin\bar\theta\sin\bar\phi,\ \cos\bar\theta).
+\)
+Utile pour approximer des intégrales surfaciques ou pour projeter des contributions directionnelles.
+
+\section{Unités et cohérence avec Geant4}
+$R$ et $\delta$ sont exprimés en mm (par exemple, $R=2{,}5~\mu\mathrm{m}=2{,}5\cdot10^{-3}~\mathrm{mm}$). Les angles sont adimensionnés (radians). Côté consommateurs (p.ex. \texttt{SteppingAction}), comme on projette des directions (ratios de composantes), \textbf{aucune conversion d'unité} n'est requise pour les angles.
+
+\section{Aspects MT / intégration}
+\texttt{PatchGrid} est \emph{immutable} après \texttt{Build} dans l'usage présenté. En MT, chaque worker détient sa propre instance (\texttt{RunAction}) : pas de partage ni de verrous. L'indexation est en \texttt{inline} et sans allocations dynamiques.
+
+\section{Robustesse et bords numériques}
+\begin{itemize}
+  \item \textbf{Bornes \& NaN}: prévoir un $\epsilon$ pour les cas $\cos\theta \approx \pm 1$ (éviter \texttt{acos} sur une valeur légèrement hors $[-1,1]$ par erreur d'arrondi) ; idem lors de la conversion \(\bar\mu\to\bar\theta\).
+  \item \textbf{Normalisation de $\varphi$}: la boucle while est sûre mais peut être remplacée par \texttt{std::fmod} (attention aux valeurs négatives) ou une normalisation branchless.
+  \item \textbf{Indexation}: les \texttt{floor} suivis d'un clamp évitent l'index $N$; bon pour accéder à $[k][m]$.
+\end{itemize}
+
+\section{Qualité de code \& extensions possibles}
+\begin{itemize}
+  \item \textbf{Const-correctness}: marquer \texttt{Build} \emph{non} \texttt{const} (c'est le cas) ; le reste des getters est déjà \texttt{const}.
+  \item \textbf{Pi}: remplacer \texttt{2.0*M\_PI} par \texttt{std::numbers::pi} (C++20) si disponible: \texttt{constexpr double twoPi = std::numbers::pi*2;} avec \texttt{<numbers>} ; ou utiliser \texttt{CLHEP::twopi}.
+  \item \textbf{Centres plus précis}: au lieu de la moyenne arithmétique sur $\mu$, on peut utiliser le \emph{centre géodésique} si besoin de précision en intégration (souvent superflu).
+  \item \textbf{Interface}: ajouter un \texttt{bool IndexOf(...)} qui valide (k,m) et retourne \texttt{false} si les données ne sont pas construites.
+  \item \textbf{Sérialisation}: exposer une méthode d'export (CSV/JSON) de la grille pour inspection ou post-traitement.
+\end{itemize}
+
+\section{Tests suggérés}
+\begin{itemize}
+  \item Uniformité: sommer \(\Delta\Omega\) sur tous les bins et vérifier $4\pi$.
+  \item Bords: vérifier \((\theta,\varphi)=(0,0),(\pi,0),(0,2\pi^-)\) et quelques angles aléatoires.
+  \item Invariance: tester que \texttt{NormalAt} est unitaire et orthonormale à la surface (norme $\approx 1$).
+\end{itemize}
+
+\section{Conclusion}
+\texttt{PatchGrid} fournit une discrétisation \textbf{simple, efficace et uniforme en solide} de la sphère. L'API couvre les besoins clés (edges, centres, normales, indexation) pour un scoring angulaire performant. Quelques gardes numériques et une politique d'I/O/validation renforceraient la robustesse dans des pipelines de simulation à grande échelle.
+\end{document}

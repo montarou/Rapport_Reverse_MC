@@ -1,0 +1,19 @@
+# --- Phase B-1 : importance/fluence photon dans la coquille ---
+/run/initialize
+/scene/setMode FLUENCE            # ou ADJOINT selon ton implémentation
+/source/cone 30 keV 60deg 0 0 -12 cm 0 0 1
+/shell/setThickness 200 nm
+/shell/voxelize  # crée la discrétisation autour de la sphère
+/run/beamOn 1e7
+/io/phi/save phi_adj.h5
+
+# --- Phase B-2 : microdosimétrie DNA avec source de frontière ---
+/dna/enableInSphere true
+/em/disableInSphere true           # pour éviter double comptage
+/io/kernel/load kernel.h5
+/io/phi/load phi_adj.h5
+/bsource/buildFromConvolution      # crée la table (s,E,µ) surface
+/run/reinitializeGeometry
+/gun/useBoundarySource true        # PrimaryGeneratorAction => BoundarySampler
+/run/beamOn 1e6
+/io/dna/save scoring_dna.root

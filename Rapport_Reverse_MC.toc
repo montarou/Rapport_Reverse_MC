@@ -1,0 +1,23 @@
+\babel@toc {french}{}\relax 
+\contentsline {chapter}{\numberline {1}\LARGE \color {Carnelian} Cha\IeC {\^\i }ne \textit {Reverse Computing} (adjoint + micro-noyau) pour flux d'\'{e}lectrons entrants et microdosim\'{e}trie G4DNA\color {black}}{1}{}%
+\contentsline {section}{\numberline {1.1}\Large \color {blue} \textbf {Introduction}\color {black}}{1}{}%
+\contentsline {section}{\numberline {1.2}\Large \color {blue} \textbf {M\'{e}thodes}\color {black}}{4}{}%
+\contentsline {section}{\numberline {1.3}\Large \color {blue} \textbf {Notion de Patch}\color {black}}{6}{}%
+\contentsline {subsection}{\numberline {1.3.1}\Large \color {blue} \textbf {D\'efinir des patchs sur la sph\`ere : recettes concr\`etes}\color {black}}{8}{}%
+\contentsline {section}{\numberline {1.4}\Large \color {blue} \textbf {squelette mini-projet Geant4}\color {black}}{11}{}%
+\contentsline {section}{\numberline {1.5}\Large \color {blue} \textbf {Discr\'{e}tisation Sph\'{e}rique (PatchGrid)}\color {black}}{12}{}%
+\contentsline {section}{\numberline {1.6}\Large \color {blue}\textbf {Algorithme de Scoring}\color {black}}{14}{}%
+\contentsline {section}{\numberline {1.7}\Large \color {blue}\textbf {Gestion des Runs et \'{e}v\'{e}nements}\color {black}}{14}{}%
+\contentsline {section}{\numberline {1.8}\Large \color {blue}\textbf {Format de Sortie}\color {black}}{15}{}%
+\contentsline {section}{\numberline {1.9}\Large \color {blue}\textbf {Macro de Visualisation}\color {black}}{16}{}%
+\contentsline {section}{\numberline {1.10}\Large \color {blue}\textbf {Support du Multithreading}\color {black}}{17}{}%
+\contentsline {section}{\numberline {1.11}\Large \color {blue}\textbf {Conclusion}\color {black}}{17}{}%
+\contentsline {chapter}{\numberline {2}\LARGE \color {Carnelian} Analyse d\'{e}taill\'{e}e du code de \textit {MiniAdjoint} \color {black}}{18}{}%
+\contentsline {section}{\numberline {2.1}\Large \color {blue} \textbf {main.cc}\color {black}}{18}{}%
+\contentsline {section}{\numberline {2.2}\Large \color {blue} \textbf {ActionInitialization.cc}\color {black}}{21}{}%
+\contentsline {section}{\numberline {2.3}\Large \color {blue} \textbf {DetectorConstruction.hh}\color {black}}{25}{}%
+\contentsline {section}{\numberline {2.4}\Large \color {blue} \textbf {DetectorConstruction.cc}\color {black}}{29}{}%
+\contentsline {section}{\numberline {2.5}\Large \color {blue} \textbf {RunAction.hh}\color {black}}{35}{}%
+\contentsline {section}{\numberline {2.6}\Large \color {blue} \textbf {RunAction.cc}\color {black}}{42}{}%
+\contentsline {section}{\numberline {2.7}\Large \color {blue} \textbf {SteppingAction.hh}\color {black}}{49}{}%
+\contentsline {section}{\numberline {2.8}\Large \color {blue} \textbf {SteppingAction.cc}\color {black}}{50}{}%

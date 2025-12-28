@@ -1,0 +1,193 @@
+
+\documentclass[a4paper,11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\geometry{margin=2.2cm}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{gray!5},
+  frame=single,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true
+}
+
+\title{Analyse détaillée de \texttt{RunAction.hh} et \texttt{RunAction.cc} (Geant4, MT)}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section*{Fichiers analysés}
+
+\subsection*{\texttt{RunAction.hh}}
+\begin{lstlisting}[language=C++]
+#pragma once
+#include "G4UserRunAction.hh"
+#include <vector>
+#include <memory>
+
+class PatchGrid;
+
+class RunAction : public G4UserRunAction {
+public:
+  RunAction();
+  ~RunAction() override;
+
+  void BeginOfRunAction(const G4Run*) override;
+  void EndOfRunAction(const G4Run*) override;
+
+  // Accès pour SteppingAction
+  PatchGrid* GetPatch() { return fPatch.get(); }
+  std::vector<std::vector<double>>& Fluence() { return fFluence; }
+
+private:
+  std::unique_ptr<PatchGrid> fPatch;
+  std::vector<std::vector<double>> fFluence; // [k][m] somme des poids
+};
+\end{lstlisting}
+
+\subsection*{\texttt{RunAction.cc}}
+\begin{lstlisting}[language=C++]
+#include "RunAction.hh"
+#include "G4Run.hh"
+#include "G4SystemOfUnits.hh"
+#include "Sampling/PatchGrid.hh"
+#include "IO/CsvWriter.hh"
+#include <iomanip>
+
+RunAction::RunAction() = default;
+RunAction::~RunAction() = default;
+
+void RunAction::BeginOfRunAction(const G4Run*)
+{
+  // Paramètres patchs : ajuster à volonté
+  const int Ntheta = 36;    // 36 bandes polaires
+  const int Nphi   = 72;    // 72 secteurs azimutaux
+  const double R      = 2.5*um;   // cohérent avec DetectorConstruction
+  const double delta  = 0.2*um;
+
+  fPatch = std::make_unique<PatchGrid>();
+  fPatch->Build(Ntheta, Nphi, R, delta);
+
+  fFluence.assign(Ntheta, std::vector<double>(Nphi, 0.0));
+}
+
+void RunAction::EndOfRunAction(const G4Run*)
+{
+  CsvWriter w("fluence_patch.csv");
+  // En-tête
+  w.Row({ "k","m","theta_bar_deg","phi_bar_deg","fluence_weight_sum" });
+
+  for (int k=0; k<fPatch->Ntheta; ++k) {
+    for (int m=0; m<fPatch->Nphi; ++m) {
+      double thb, phb;
+      fPatch->CenterAngles(k,m,thb,phb);
+      w.Row({
+        std::to_string(k),
+        std::to_string(m),
+        std::to_string(thb/deg),
+        std::to_string(phb/deg),
+        std::to_string(fFluence[k][m])
+      });
+    }
+  }
+  w.Close();
+}
+\end{lstlisting}
+
+\section{Rôle et responsabilités}
+\texttt{RunAction} gère l'initialisation de la discrétisation angulaire (\texttt{PatchGrid}) et le \emph{buffer} d'accumulation de fluence \([k][m]\) pour l'ensemble du run, puis exporte ces données en CSV en fin de run. C'est le \emph{point de coordination} avec \texttt{SteppingAction}, qui remplit \texttt{fFluence}.
+
+\section{Conception des données}
+\begin{itemize}
+  \item \textbf{Grille angulaire}: \texttt{fPatch} (RAII via \texttt{unique\_ptr}). \texttt{Build(Ntheta,Nphi,R,delta)} fixe la partition et les paramètres géométriques (rayon externe $R$, épaisseur $\delta$) de la coquille.
+  \item \textbf{Accumulateur}: \texttt{fFluence} est un tableau 2D \([N_\theta]\times[N_\phi]\) de doubles, initialisé à $0$ en \texttt{BeginOfRunAction}.
+  \item \textbf{Accès}: \texttt{GetPatch()} retourne un pointeur nu (lecture/config); \texttt{Fluence()} retourne une \emph{référence non const} pour incrément depuis \texttt{SteppingAction}.
+\end{itemize}
+
+\section{Multithread (MT)}
+\begin{itemize}
+  \item En MT, \textbf{chaque worker} possède son \textbf{RunAction} et donc ses propres \texttt{fPatch}/\texttt{fFluence}. Les incréments sont \emph{thread-locaux} $\Rightarrow$ pas de contention ni de mutex requis.
+  \item \textbf{Point d'attention majeur}: \texttt{EndOfRunAction} écrit \texttt{"fluence\_patch.csv"} depuis \emph{chaque worker}. Cela peut engendrer des écrasements ou des écritures concurrentes. Trois stratégies:
+  \begin{enumerate}
+    \item \textbf{Fichier par worker}: suffixer avec l'identifiant de thread/run (\emph{e.g.} \texttt{fluence\_patch\_\%03d.csv}).
+    \item \textbf{Merge maître}: en MT, ne pas écrire côté worker; pousser les données vers des \texttt{G4Accumulable} ou utiliser un mécanisme de \emph{merge} puis \textbf{écrire uniquement côté maître}.
+    \item \textbf{g4analysis}: basculer sur \texttt{G4AnalysisManager} avec \texttt{SetNtupleMerging(true)} et laisser le maître faire \texttt{Write/Close}.
+  \end{enumerate}
+\end{itemize}
+
+\section{Chemin d'exécution}
+\begin{enumerate}
+  \item \textbf{BeginOfRunAction}:
+  \begin{itemize}
+    \item Fixe $N_\theta=36$, $N_\phi=72$, $R=2.5\,\mu$m, $\delta=0.2\,\mu$m.
+    \item Construit la grille et \textbf{réinitialise} \texttt{fFluence} à $0$.
+  \end{itemize}
+  \item \textbf{Pendant le run}: \texttt{SteppingAction::UserSteppingAction} récupère \texttt{Fluence()} et incrémente la case \([k][m]\) correspondant au bin angulaire du step (poids = \texttt{pre->GetWeight()}).
+  \item \textbf{EndOfRunAction}:
+  \begin{itemize}
+    \item Parcourt tous les bins, récupère les angles centraux via \texttt{CenterAngles(k,m,thb,phb)} et écrit un CSV avec $(k,m,\bar\theta,\bar\phi,\text{fluence})$ où $\bar\theta,\bar\phi$ sont en degrés (\texttt{/deg}).
+  \end{itemize}
+\end{enumerate}
+
+\section{Qualité, robustesse et extensions}
+\subsection*{1) Robustesse I/O (MT)}
+\begin{itemize}
+  \item Ajouter un \textbf{suffixe} spécifique au worker (ID de thread, \texttt{G4Threading::G4GetThreadId()}) ou n'écrire que côté maître après \emph{merge}.
+  \item \textbf{Vérifier} les échecs d'ouverture/écriture du \texttt{CsvWriter}.
+\end{itemize}
+
+\subsection*{2) Merge des données}
+\begin{itemize}
+  \item Option A: remplacer \texttt{fFluence} par des \texttt{G4Accumulable<std::vector<std::vector<double>>>} n'est pas possible directement; on peut \textbf{accumuler par bin} (un \texttt{G4Accumulable<double>} par bin) ou faire un \textbf{merge explicite} côté maître:
+\begin{lstlisting}[language=C++]
+// Esquisse : côté maître, sommer les tableaux des workers (requires collection)
+\end{lstlisting}
+  \item Option B: utiliser \texttt{G4AnalysisManager} (ntuple 2D ou profil) avec \texttt{SetNtupleMerging(true)}.
+\end{itemize}
+
+\subsection*{3) Cohérence géométrique}
+\begin{itemize}
+  \item Les valeurs $R$ et $\delta$ sont \textbf{dupliquées} ici; les centraliser (en-tête commun ou requête à \texttt{DetectorConstruction}) évite les divergences.
+\end{itemize}
+
+\subsection*{4) API d'accès}
+\begin{itemize}
+  \item \texttt{Fluence()} expose une référence modifiable. C'est pratique, mais on peut préférer des \textbf{méthodes dédiées} (\texttt{AddFluence(k,m,w)}) pour contrôler bornes et invariants.
+  \item \texttt{GetPatch()} retourne un pointeur nu. OK pour lecture, envisager une version \texttt{const} (\texttt{const PatchGrid*}) et une API qui évite la modification hors \texttt{RunAction}.
+\end{itemize}
+
+\subsection*{5) Performance et mémoire}
+\begin{itemize}
+  \item \([36\times72]=2592\) bins \(\Rightarrow\) négligeable en mémoire/CPU. Pour des grilles plus fines, penser à des structures plates (\texttt{std::vector<double>} de taille \(N_\theta N_\phi\)).
+\end{itemize}
+
+\section{Exemple de variantes MT}
+\subsection*{Fichier par worker}
+\begin{lstlisting}[language=C++]
+// pseudo-code
+#include "G4Threading.hh"
+...
+std::ostringstream os;
+os << "fluence_patch_T" << G4Threading::G4GetThreadId() << ".csv";
+CsvWriter w(os.str());
+\end{lstlisting}
+
+\subsection*{Écriture unique côté maître après merge}
+\begin{lstlisting}[language=C++]
+// Approche : faire de fFluence un membre de EventAction/SteppingAction et
+// pousser vers RunAction maître via G4Accumulable ou collecte manuelle.
+\end{lstlisting}
+
+\section{Conclusion}
+La paire \texttt{RunAction.hh/.cc} offre une infrastructure claire pour un \textbf{scoring angulaire par patch}. En MT, le modèle \emph{thread-local} fonctionne bien pour l'accumulation. Le point à sécuriser est la \textbf{sortie CSV} en fin de run: choisir \emph{fichiers par worker} ou \emph{merge \& écriture maîtres}. La factorisation des paramètres géométriques et le durcissement de l'API (\emph{bounds-check}, fonctions d'ajout) augmenteront la robustesse sans alourdir le code.
+\end{document}

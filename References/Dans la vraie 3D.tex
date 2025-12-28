@@ -1,0 +1,16 @@
+
+
+\noindent \textbf{mini-projet squelette Geant4} pr\^{e}t \`{a} adapter, qui impl\'{e}mente :
+
+\begin{enumerate}
+\item  une \textbf{coquille} autour d'une microsph\`{e}re,
+\item  une \textbf{grille de patchs} \'{e}gal-aire ($\muup$--$\varphiup$) dans Sampling/PatchGrid,
+\item  un \textbf{scorage algorithmiquement index\'{e}} par patch dans la \textbf{coquille} (sans multiplier les volumes),
+\item  une \textbf{\'{e}criture CSV} de la carte de fluence par patch en fin de run.
+\end{enumerate}
+
+\noindent \textbf{D\'{e}finition des patchs} $\mathrm{\to}$ module \textbf{Sampling/PatchGrid} (math + indexation).
+\noindent  \textbf{Utilisation} $\mathrm{\to}$ \textbf{SteppingAction} (ou SensitiveDetector) pour mapper chaque pas/entr\'{e}e de surface vers (k,m[,t]) et \textbf{scorer}.
+\noindent \textbf{G\'{e}om\'{e}trie} $\mathrm{\to}$ coquille \textbf{unique} dans DetectorConstruction.
+\noindent \textbf{Sorties} $\mathrm{\to}$ RunAction/IO.
+

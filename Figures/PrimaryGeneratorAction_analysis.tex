@@ -1,0 +1,166 @@
+
+\documentclass[a4paper,11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\geometry{margin=2.2cm}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{gray!5},
+  frame=single,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true
+}
+
+\title{Analyse détaillée de \texttt{PrimaryGeneratorAction.hh} et \texttt{PrimaryGeneratorAction.cc} (Geant4)}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section*{Fichiers analysés}
+
+\subsection*{\texttt{PrimaryGeneratorAction.hh}}
+\begin{lstlisting}[language=C++]
+#pragma once
+#include "G4VUserPrimaryGeneratorAction.hh"
+class G4ParticleGun;
+
+class PrimaryGeneratorAction : public G4VUserPrimaryGeneratorAction {
+public:
+  PrimaryGeneratorAction();
+  ~PrimaryGeneratorAction() override;
+  void GeneratePrimaries(G4Event* evt) override;
+
+private:
+  G4ParticleGun* fGun = nullptr;
+};
+\end{lstlisting}
+
+\subsection*{\texttt{PrimaryGeneratorAction.cc}}
+\begin{lstlisting}[language=C++]
+#include "PrimaryGeneratorAction.hh"
+#include "G4ParticleGun.hh"
+#include "G4ParticleTable.hh"
+#include "G4SystemOfUnits.hh"
+#include "G4Event.hh"
+#include "G4ThreeVector.hh"
+#include "Randomize.hh"
+
+PrimaryGeneratorAction::PrimaryGeneratorAction()
+{
+  fGun = new G4ParticleGun(1);
+  auto* gamma = G4ParticleTable::GetParticleTable()->FindParticle("gamma");
+  fGun->SetParticleDefinition(gamma);
+  fGun->SetParticleEnergy(20*keV);
+
+  // Position ponctuelle à l'origine (dans le World)
+  fGun->SetParticlePosition(G4ThreeVector(0,0,0));
+}
+
+PrimaryGeneratorAction::~PrimaryGeneratorAction() { delete fGun; }
+
+void PrimaryGeneratorAction::GeneratePrimaries(G4Event* evt)
+{
+  // Demi-angle du cône = 10°, centré sur +z ; φ isotrope [0,2π)
+  const G4double alpha = 10.*deg;
+  const G4double cosMin = std::cos(alpha);
+  const G4double u  = G4UniformRand();                 // [0,1)
+  const G4double v  = G4UniformRand();                 // [0,1)
+  const G4double cosTh = cosMin + (1.0 - cosMin)*u;    // uniforme en cosθ
+  const G4double sinTh = std::sqrt(1.0 - cosTh*cosTh);
+  const G4double phi   = 2.*CLHEP::pi * v;
+
+  const G4ThreeVector dir(sinTh*std::cos(phi),
+                          sinTh*std::sin(phi),
+                          cosTh);
+  fGun->SetParticleMomentumDirection(dir);
+
+  fGun->GeneratePrimaryVertex(evt);
+}
+\end{lstlisting}
+
+\section{Rôle et cycle de vie}
+\texttt{PrimaryGeneratorAction} définit le \emph{tir primaire} pour chaque événement. Elle encapsule un \texttt{G4ParticleGun} configuré pour émettre un photon (\texttt{"gamma"}) monoénergétique à $E=20~\mathrm{keV}$, depuis la position $(0,0,0)$ avec une direction aléatoire \emph{bornée à un cône} de demi-angle $10^\circ$ autour de $+z$.
+
+En mode multithread (MT), chaque worker possède sa \textbf{propre} instance de \texttt{PrimaryGeneratorAction} et donc son \textbf{propre} \texttt{G4ParticleGun}; les tirages pseudo-aléatoires (\texttt{G4UniformRand}) sont \emph{thread-locaux} (seeding géré par Geant4 au lancement du run).
+
+\section{Configuration du \texttt{G4ParticleGun}}
+\begin{itemize}
+  \item \textbf{Nombre de particules / evt}: \texttt{G4ParticleGun(1)} $\Rightarrow$ une particule par événement.
+  \item \textbf{Type}: \texttt{"gamma"} (photon) récupéré via \texttt{G4ParticleTable}.
+  \item \textbf{Énergie}: $20~\mathrm{keV}$ (unité CLHEP via \texttt{G4SystemOfUnits.hh}).
+  \item \textbf{Position}: $(0,0,0)$ (origine du World).
+\end{itemize}
+
+\section{Échantillonnage angulaire du cône}
+On souhaite une distribution \textbf{uniforme en solide} dans le cône de demi-angle $\alpha=10^\circ$. Pour assurer l'uniformité, on échantillonne
+\begin{align*}
+  \cos\theta &\sim \mathcal{U}\!\left[\cos\alpha,\,1\right], & \phi &\sim \mathcal{U}[0,2\pi).
+\end{align*}
+Dans le code:
+\begin{align*}
+  \cos\theta &= \cos\alpha + (1-\cos\alpha)\,u,\quad u\sim \mathcal{U}[0,1),\\
+  \sin\theta &= \sqrt{1-\cos^2\theta}, \qquad
+  \phi = 2\pi v,\quad v\sim \mathcal{U}[0,1).
+\end{align*}
+puis
+\(
+\vec d=(\sin\theta\cos\phi,\ \sin\theta\sin\phi,\ \cos\theta).
+\)
+Ce schéma garantit une densité uniforme sur la calotte sphérique, contrairement à un tirage naïf de $\theta\sim\mathcal{U}[0,\alpha]$ qui \emph{biaise} vers l'axe.
+
+\section{Intégration avec votre géométrie}
+Dans vos fichiers précédents, la face d'entrée de l'eau est à $z=10~\mathrm{cm}$, avec des plans de comptage aux $z=1$ et $9~\mathrm{cm}$. La source à l'origine $(0,0,0)$ tirant vers $+z$ est donc \textbf{cohérente} : le faisceau traverse d'abord le plan $z=1$, puis $z=9$, et atteint la lame d'eau à $z=10~\mathrm{cm}$. La divergence maximale de $10^\circ$ implique un étalement radial $\simeq z\tan(10^\circ)$ (par exemple $\approx 1.76~\mathrm{cm}$ à $z=10~\mathrm{cm}$), inférieur au rayon d'eau $R=2.5~\mathrm{cm}$, donc sans vignettage.
+
+\section{Unités \& constantes}
+\begin{itemize}
+  \item Les unités (\texttt{keV}, \texttt{deg}) proviennent de \texttt{G4SystemOfUnits.hh}.
+  \item La constante \texttt{CLHEP::pi} peut nécessiter \texttt{G4PhysicalConstants.hh} selon votre toolchain; sinon utiliser \texttt{CLHEP::twopi} ou \texttt{CLHEP::pi} depuis les en-têtes CLHEP explicites.
+\end{itemize}
+
+\section{Robustesse, MT \& bonnes pratiques}
+\begin{itemize}
+  \item \textbf{Durée de vie}: le \texttt{G4ParticleGun} est alloué dans le constructeur et libéré au destructeur $\Rightarrow$ pas de fuite.
+  \item \textbf{MT}: chaque worker possède son \textbf{gun} et son état RNG $\Rightarrow$ pas de partage global.
+  \item \textbf{Reproductibilité}: fixer les seeds si vous souhaitez des runs déterministes par thread.
+  \item \textbf{Validation}: tracer quelques directions tirées et vérifier la distribution en $(\theta,\phi)$.
+\end{itemize}
+
+\section{Extensions possibles}
+\begin{enumerate}
+  \item \textbf{Spectre d'énergie}: remplacer l'énergie fixe par un tirage (gaussien, loi tabulée). Exemple:
+\begin{lstlisting}[language=C++]
+const G4double E = G4RandGauss::shoot(20.*keV, 1.*keV);
+fGun->SetParticleEnergy(std::max(E, 0.1*keV));
+\end{lstlisting}
+  \item \textbf{Position/Source étendue}: disque de rayon $a$ au plan $z=z_0$,
+\begin{lstlisting}[language=C++]
+const G4double a = 0.5*mm;
+const G4double r = a*std::sqrt(G4UniformRand());
+const G4double t = 2.*CLHEP::pi*G4UniformRand();
+fGun->SetParticlePosition(G4ThreeVector(r*std::cos(t), r*std::sin(t), 0.0));
+\end{lstlisting}
+  \item \textbf{Orientation du cône}: pour viser un point $(0,0,z_c)$, construire un repère local et \emph{rotater} \(\vec d\) vers l'axe souhaité.
+  \item \textbf{GPS (General Particle Source)}: pour des distributions complexes et une configuration via macro UI, utiliser \texttt{G4GeneralParticleSource}.
+\end{enumerate}
+
+\section{Pièges courants}
+\begin{itemize}
+  \item Tirer $\theta\sim\mathcal{U}[0,\alpha]$ (non uniforme en solide).
+  \item Oublier de normaliser la direction $\vec d$ (ici, elle l'est par construction).
+  \item Dépendre de constantes non incluses explicitement (ajouter \texttt{G4PhysicalConstants.hh} si nécessaire).
+\end{itemize}
+
+\section{Conclusion}
+L'implémentation est propre et conforme: \texttt{G4ParticleGun} mono-particule, énergie monoénergétique, cône uniformément peuplé en solide, position à l'origine compatible avec votre géométrie. Les axes d'extension usuels portent sur le \emph{spectre} et la \emph{géométrie de source}, et sur la configuration UI via GPS pour explorer rapidement divers cas expérimentaux.
+\end{document}

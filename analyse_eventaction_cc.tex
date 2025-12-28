@@ -1,0 +1,705 @@
+\documentclass[11pt,a4paper]{article}
+
+% ============ PACKAGES ============
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, calc, fit, backgrounds}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{tcolorbox}
+\tcbuselibrary{listings, skins, breakable}
+\usepackage{enumitem}
+
+% ============ CONFIGURATION ============
+\geometry{margin=2.5cm}
+
+% Couleurs pour le code
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.97,0.97,0.97}
+\definecolor{keywordblue}{rgb}{0.13,0.13,1}
+\definecolor{commentgreen}{rgb}{0.0,0.5,0.0}
+\definecolor{stringred}{rgb}{0.7,0.0,0.0}
+
+% Style pour les listings C++
+\lstdefinestyle{cppstyle}{
+    backgroundcolor=\color{backcolour},
+    commentstyle=\color{commentgreen}\itshape,
+    keywordstyle=\color{keywordblue}\bfseries,
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{stringred},
+    basicstyle=\ttfamily\small,
+    breakatwhitespace=false,
+    breaklines=true,
+    captionpos=b,
+    keepspaces=true,
+    numbers=left,
+    numbersep=5pt,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=2,
+    language=C++,
+    morekeywords={override, nullptr, unique_ptr, vector, string, explicit, 
+                  G4Event, G4UserEventAction, RunAction, EventAction}
+}
+
+\lstset{style=cppstyle}
+
+% Boîtes colorées pour les notes
+\newtcolorbox{notebox}[1][]{
+    colback=blue!5!white,
+    colframe=blue!75!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+\newtcolorbox{warningbox}[1][]{
+    colback=orange!5!white,
+    colframe=orange!75!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+\newtcolorbox{infobox}[1][]{
+    colback=green!5!white,
+    colframe=green!50!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+\newtcolorbox{conceptbox}[1][]{
+    colback=purple!5!white,
+    colframe=purple!60!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+% En-tête et pied de page
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\textit{Analyse de EventAction.cc}}
+\fancyhead[R]{\textit{Geant4 -- Reverse Computing}}
+\fancyfoot[C]{\thepage}
+
+% Titre
+\title{%
+    \vspace{-1cm}
+    \textbf{Analyse détaillée de \texttt{EventAction.cc}}\\[0.5em]
+    \large Gestion des événements dans une simulation Geant4\\[0.3em]
+    \normalsize Projet Geant4 -- Reverse Computing
+}
+\author{Documentation technique}
+\date{\today}
+
+% ============ DOCUMENT ============
+\begin{document}
+
+\maketitle
+
+\tableofcontents
+\newpage
+
+% ==============================================================================
+\section{Vue d'ensemble}
+% ==============================================================================
+
+Le fichier \texttt{EventAction.cc} contient l'implémentation de la classe \texttt{EventAction}, qui hérite de \texttt{G4UserEventAction}. Cette classe permet d'exécuter du code personnalisé au \textbf{début} et à la \textbf{fin} de chaque événement de simulation.
+
+\begin{conceptbox}[Qu'est-ce qu'un événement Geant4 ?]
+Dans Geant4, un \textbf{événement} (\texttt{G4Event}) représente une interaction physique complète, typiquement :
+\begin{itemize}[noitemsep]
+    \item L'émission d'une particule primaire par le générateur
+    \item Le suivi de cette particule et de toutes ses secondaires
+    \item L'enregistrement des dépôts d'énergie et interactions
+\end{itemize}
+Un \textbf{run} contient généralement des milliers à des millions d'événements.
+\end{conceptbox}
+
+\subsection{État actuel de l'implémentation}
+
+Dans le projet actuel de \emph{reverse computing}, la classe \texttt{EventAction} est une \textbf{coquille vide} : les méthodes sont définies mais ne contiennent aucune logique. Cela s'explique par le fait que l'accumulation de la fluence est gérée au niveau des \textbf{pas} (\texttt{SteppingAction}) et non des événements.
+
+% ==============================================================================
+\section{Code source complet}
+% ==============================================================================
+
+\subsection{Fichier \texttt{EventAction.cc}}
+
+\begin{lstlisting}[caption={EventAction.cc -- Implémentation}, label={lst:eventaction_cc}]
+#include "EventAction.hh"
+#include "RunAction.hh"
+
+#include "G4Event.hh"
+
+// NB: Le constructeur est deja defini inline dans EventAction.hh :
+// explicit EventAction(RunAction* run) : fRun(run) {}
+
+void EventAction::BeginOfEventAction(const G4Event* /*evt*/)
+{
+  // Point d'entree pour reinitialiser d'eventuels accumulateurs par evenement.
+  // (Actuellement, rien a faire.)
+}
+
+void EventAction::EndOfEventAction(const G4Event* /*evt*/)
+{
+  // Point de sortie pour agregation/exports par evenement si besoin.
+  // (Actuellement, rien a faire.)
+}
+\end{lstlisting}
+
+\subsection{Fichier \texttt{EventAction.hh} (pour référence)}
+
+\begin{lstlisting}[caption={EventAction.hh -- Déclaration}, label={lst:eventaction_hh}]
+#ifndef EVENTACTION_HH
+#define EVENTACTION_HH
+
+#pragma once
+#include "G4UserEventAction.hh"
+class RunAction;
+
+class EventAction : public G4UserEventAction {
+public:
+  explicit EventAction(RunAction* run) : fRun(run) {}
+  ~EventAction() override = default;
+  void BeginOfEventAction(const G4Event*) override {}
+  void EndOfEventAction(const G4Event*) override {}
+
+private:
+  RunAction* fRun = nullptr;
+};
+
+#endif // EVENTACTION_HH
+\end{lstlisting}
+
+\begin{warningbox}[Incohérence détectée]
+Il existe une \textbf{duplication} entre le fichier \texttt{.hh} et le fichier \texttt{.cc} :
+\begin{itemize}[noitemsep]
+    \item Dans \texttt{EventAction.hh} : les méthodes sont définies \textbf{inline} avec un corps vide \texttt{\{\}}
+    \item Dans \texttt{EventAction.cc} : les mêmes méthodes sont \textbf{redéfinies} avec des commentaires
+\end{itemize}
+Cela constitue une violation de la règle ODR (\emph{One Definition Rule}) et pourrait causer des erreurs de linkage. Voir la section~\ref{sec:corrections} pour les corrections.
+\end{warningbox}
+
+% ==============================================================================
+\section{Analyse détaillée}
+% ==============================================================================
+
+\subsection{Inclusions}
+
+\begin{lstlisting}[numbers=none]
+#include "EventAction.hh"
+#include "RunAction.hh"
+#include "G4Event.hh"
+\end{lstlisting}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{4cm}p{10cm}@{}}
+\toprule
+\textbf{En-tête} & \textbf{Rôle} \\
+\midrule
+\texttt{EventAction.hh} & Déclaration de la classe \texttt{EventAction} \\
+\texttt{RunAction.hh} & Nécessaire pour accéder aux données du run (fluence, grille) \\
+\texttt{G4Event.hh} & Classe Geant4 représentant un événement de simulation \\
+\bottomrule
+\end{tabular}
+\caption{Fichiers d'en-tête inclus}
+\label{tab:includes}
+\end{table}
+
+\subsection{Note sur le constructeur}
+
+\begin{lstlisting}[numbers=none]
+// NB: Le constructeur est deja defini inline dans EventAction.hh :
+// explicit EventAction(RunAction* run) : fRun(run) {}
+\end{lstlisting}
+
+Le constructeur est défini \textbf{inline} dans le header. Il :
+\begin{enumerate}
+    \item Prend un pointeur vers \texttt{RunAction} en paramètre
+    \item Initialise le membre \texttt{fRun} via la liste d'initialisation
+    \item Utilise le mot-clé \texttt{explicit} pour empêcher les conversions implicites
+\end{enumerate}
+
+\begin{infobox}[Pourquoi \texttt{explicit} ?]
+Le mot-clé \texttt{explicit} empêche la conversion implicite d'un \texttt{RunAction*} en \texttt{EventAction}. Sans ce mot-clé, le code suivant serait valide (et probablement non intentionnel) :
+\begin{lstlisting}[numbers=none]
+EventAction ea = someRunActionPointer; // ERREUR avec explicit
+EventAction ea(someRunActionPointer);  // OK
+\end{lstlisting}
+\end{infobox}
+
+\subsection{Méthode \texttt{BeginOfEventAction}}
+
+\begin{lstlisting}
+void EventAction::BeginOfEventAction(const G4Event* /*evt*/)
+{
+  // Point d'entree pour reinitialiser d'eventuels accumulateurs par evenement.
+  // (Actuellement, rien a faire.)
+}
+\end{lstlisting}
+
+\subsubsection{Signature}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}lp{9cm}@{}}
+\toprule
+\textbf{Élément} & \textbf{Description} \\
+\midrule
+Type de retour & \texttt{void} -- aucune valeur retournée \\
+Paramètre & \texttt{const G4Event* evt} -- pointeur vers l'événement courant \\
+Modificateur & \texttt{override} (dans le .hh) -- surcharge de la méthode virtuelle \\
+\bottomrule
+\end{tabular}
+\caption{Signature de \texttt{BeginOfEventAction}}
+\end{table}
+
+\subsubsection{Paramètre commenté}
+
+La syntaxe \texttt{/*evt*/} indique que le paramètre n'est pas utilisé dans le corps de la fonction. Cela évite les avertissements du compilateur concernant les paramètres inutilisés.
+
+\subsubsection{Moment d'appel}
+
+Cette méthode est appelée \textbf{automatiquement} par Geant4 :
+\begin{itemize}
+    \item \textbf{Quand} : Au tout début de chaque événement, avant le tracking
+    \item \textbf{Contexte} : Après la génération des particules primaires
+    \item \textbf{Usage typique} : Réinitialisation des accumulateurs par événement
+\end{itemize}
+
+\subsection{Méthode \texttt{EndOfEventAction}}
+
+\begin{lstlisting}
+void EventAction::EndOfEventAction(const G4Event* /*evt*/)
+{
+  // Point de sortie pour agregation/exports par evenement si besoin.
+  // (Actuellement, rien a faire.)
+}
+\end{lstlisting}
+
+\subsubsection{Moment d'appel}
+
+Cette méthode est appelée \textbf{automatiquement} par Geant4 :
+\begin{itemize}
+    \item \textbf{Quand} : À la fin de chaque événement, après le tracking complet
+    \item \textbf{Contexte} : Toutes les particules ont été suivies jusqu'à leur arrêt
+    \item \textbf{Usage typique} : Agrégation des données, histogrammes, sauvegarde
+\end{itemize}
+
+% ==============================================================================
+\section{Position dans la hiérarchie Geant4}
+% ==============================================================================
+
+\subsection{Chaîne d'actions utilisateur}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    node distance=0.8cm,
+    action/.style={rectangle, draw=black, thick, minimum width=4.5cm, minimum height=1cm, align=center, fill=blue!15},
+    geant/.style={rectangle, draw=black, thick, minimum width=4.5cm, minimum height=1cm, align=center, fill=gray!20},
+    current/.style={rectangle, draw=red, very thick, minimum width=4.5cm, minimum height=1cm, align=center, fill=yellow!30},
+    arrow/.style={->, thick, >=stealth}
+]
+
+% Geant4 base classes (left)
+\node[geant] (g4run) {G4UserRunAction};
+\node[geant, below=of g4run] (g4event) {G4UserEventAction};
+\node[geant, below=of g4event] (g4track) {G4UserTrackingAction};
+\node[geant, below=of g4track] (g4step) {G4UserSteppingAction};
+\node[geant, below=of g4step] (g4stack) {G4UserStackingAction};
+
+% User implementations (right)
+\node[action, right=3cm of g4run] (run) {RunAction};
+\node[current, right=3cm of g4event] (event) {EventAction};
+\node[action, right=3cm of g4step] (step) {SteppingAction};
+
+% Inheritance arrows
+\draw[arrow, dashed] (run) -- (g4run) node[midway, above] {\footnotesize hérite};
+\draw[arrow, dashed, red, thick] (event) -- (g4event) node[midway, above] {\footnotesize hérite};
+\draw[arrow, dashed] (step) -- (g4step) node[midway, above] {\footnotesize hérite};
+
+% Labels
+\node[above=0.3cm of g4run, font=\bfseries] {Classes de base Geant4};
+\node[above=0.3cm of run, font=\bfseries] {Implémentations utilisateur};
+
+\end{tikzpicture}
+\caption{Hiérarchie des classes d'action Geant4 (EventAction en surbrillance)}
+\label{fig:hierarchy}
+\end{figure}
+
+\subsection{Cycle de vie d'une simulation}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    node distance=1.2cm,
+    phase/.style={rectangle, rounded corners, draw=black, thick, minimum width=5cm, minimum height=0.8cm, align=center},
+    run/.style={phase, fill=blue!20},
+    event/.style={phase, fill=yellow!30},
+    track/.style={phase, fill=green!20},
+    step/.style={phase, fill=orange!20},
+    arrow/.style={->, thick, >=stealth},
+    label/.style={font=\footnotesize\ttfamily, text=gray}
+]
+
+% Run level
+\node[run] (beginrun) {BeginOfRunAction()};
+\node[run, below=4.5cm of beginrun] (endrun) {EndOfRunAction()};
+
+% Event level (loop)
+\node[event, below=0.8cm of beginrun] (beginevent) {BeginOfEventAction()};
+\node[event, below=2.5cm of beginevent] (endevent) {EndOfEventAction()};
+
+% Track/Step level
+\node[track, below=0.6cm of beginevent] (track) {Tracking des particules};
+\node[step, below=0.4cm of track] (step) {UserSteppingAction()};
+
+% Arrows
+\draw[arrow] (beginrun) -- (beginevent);
+\draw[arrow] (beginevent) -- (track);
+\draw[arrow] (track) -- (step);
+\draw[arrow] (step) -- (endevent);
+\draw[arrow] (endevent) -- (endrun);
+
+% Loop annotation
+\draw[arrow, dashed, blue] (endevent.east) -- ++(1,0) |- (beginevent.east) 
+    node[pos=0.25, right, font=\footnotesize] {$N$ événements};
+
+% Labels on right
+\node[label, right=2cm of beginrun] {RunAction.cc};
+\node[label, right=2cm of beginevent] {EventAction.cc};
+\node[label, right=2cm of step] {SteppingAction.cc};
+\node[label, right=2cm of endrun] {RunAction.cc};
+
+\end{tikzpicture}
+\caption{Cycle de vie d'une simulation Geant4}
+\label{fig:lifecycle}
+\end{figure}
+
+% ==============================================================================
+\section{Pourquoi EventAction est-il vide ?}
+% ==============================================================================
+
+Dans ce projet de \emph{reverse computing}, la stratégie d'accumulation est la suivante :
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{3cm}p{4cm}p{6.5cm}@{}}
+\toprule
+\textbf{Niveau} & \textbf{Classe} & \textbf{Responsabilité} \\
+\midrule
+Run & \texttt{RunAction} & Initialisation de la grille, export CSV final \\
+Événement & \texttt{EventAction} & \textcolor{red}{(Non utilisé)} \\
+Pas & \texttt{SteppingAction} & Accumulation de la fluence par patch \\
+\bottomrule
+\end{tabular}
+\caption{Répartition des responsabilités dans le projet}
+\end{table}
+
+\begin{notebox}[Stratégie d'accumulation directe]
+La fluence est accumulée \textbf{directement} dans \texttt{SteppingAction} à chaque pas dans la coquille. Il n'y a pas besoin d'accumulateurs temporaires par événement, car :
+\begin{enumerate}[noitemsep]
+    \item Chaque contribution est immédiatement ajoutée à \texttt{fFluence[k][m]}
+    \item Les événements sont indépendants (pas de corrélations à gérer)
+    \item L'export se fait une seule fois en fin de run
+\end{enumerate}
+\end{notebox}
+
+% ==============================================================================
+\section{Corrections recommandées}
+\label{sec:corrections}
+% ==============================================================================
+
+\subsection{Problème de duplication (ODR)}
+
+Le code actuel définit les méthodes \textbf{deux fois} :
+\begin{itemize}
+    \item Dans \texttt{EventAction.hh} : définitions inline vides
+    \item Dans \texttt{EventAction.cc} : définitions avec commentaires
+\end{itemize}
+
+\subsubsection{Solution 1 : Supprimer les définitions du .cc}
+
+Si les méthodes restent vides, garder uniquement les définitions inline dans le header :
+
+\begin{lstlisting}[caption={EventAction.hh corrigé (Option 1)}]
+#ifndef EVENTACTION_HH
+#define EVENTACTION_HH
+
+#pragma once
+#include "G4UserEventAction.hh"
+class RunAction;
+
+class EventAction : public G4UserEventAction {
+public:
+  explicit EventAction(RunAction* run) : fRun(run) {}
+  ~EventAction() override = default;
+  
+  // Definitions inline (corps vide)
+  void BeginOfEventAction(const G4Event*) override {}
+  void EndOfEventAction(const G4Event*) override {}
+
+private:
+  RunAction* fRun = nullptr;
+};
+
+#endif // EVENTACTION_HH
+\end{lstlisting}
+
+Et le fichier \texttt{EventAction.cc} devient minimal :
+
+\begin{lstlisting}[caption={EventAction.cc corrigé (Option 1)}]
+#include "EventAction.hh"
+// Rien a implementer : tout est inline dans le header
+\end{lstlisting}
+
+\subsubsection{Solution 2 : Déclarer dans .hh, définir dans .cc}
+
+Si l'on prévoit d'ajouter du code plus tard :
+
+\begin{lstlisting}[caption={EventAction.hh corrigé (Option 2)}]
+#ifndef EVENTACTION_HH
+#define EVENTACTION_HH
+
+#pragma once
+#include "G4UserEventAction.hh"
+class RunAction;
+
+class EventAction : public G4UserEventAction {
+public:
+  explicit EventAction(RunAction* run);
+  ~EventAction() override = default;
+  
+  // Declarations uniquement (pas de corps)
+  void BeginOfEventAction(const G4Event*) override;
+  void EndOfEventAction(const G4Event*) override;
+
+private:
+  RunAction* fRun = nullptr;
+};
+
+#endif // EVENTACTION_HH
+\end{lstlisting}
+
+\begin{lstlisting}[caption={EventAction.cc corrigé (Option 2)}]
+#include "EventAction.hh"
+#include "RunAction.hh"
+#include "G4Event.hh"
+
+EventAction::EventAction(RunAction* run) : fRun(run) {}
+
+void EventAction::BeginOfEventAction(const G4Event* /*evt*/)
+{
+  // Reinitialisation des accumulateurs par evenement (si necessaire)
+}
+
+void EventAction::EndOfEventAction(const G4Event* /*evt*/)
+{
+  // Agregation des donnees par evenement (si necessaire)
+}
+\end{lstlisting}
+
+% ==============================================================================
+\section{Extensions possibles}
+% ==============================================================================
+
+Voici des cas où \texttt{EventAction} deviendrait utile :
+
+\subsection{Accumulation par événement}
+
+Si l'on souhaite calculer des statistiques par événement (énergie déposée totale, nombre de hits, etc.) :
+
+\begin{lstlisting}[caption={Exemple : accumulation d'énergie par événement}]
+class EventAction : public G4UserEventAction {
+public:
+  explicit EventAction(RunAction* run) : fRun(run) {}
+  
+  void BeginOfEventAction(const G4Event*) override {
+    fEdepEvent = 0.0;  // Reinitialisation
+  }
+  
+  void EndOfEventAction(const G4Event*) override {
+    // Enregistrer l'energie totale de l'evenement
+    fRun->AddEventEnergy(fEdepEvent);
+  }
+  
+  void AddEdep(double edep) { fEdepEvent += edep; }
+
+private:
+  RunAction* fRun = nullptr;
+  double fEdepEvent = 0.0;  // Accumulateur par evenement
+};
+\end{lstlisting}
+
+\subsection{Histogrammes par événement}
+
+\begin{lstlisting}[caption={Exemple : remplissage d'histogrammes}]
+void EventAction::EndOfEventAction(const G4Event* evt)
+{
+  G4AnalysisManager* analysis = G4AnalysisManager::Instance();
+  
+  // Histogramme de l'energie deposee par evenement
+  analysis->FillH1(0, fEdepEvent);
+  
+  // Histogramme du nombre de hits
+  analysis->FillH1(1, fNhits);
+  
+  // Ntuple avec les donnees de l'evenement
+  analysis->FillNtupleIColumn(0, evt->GetEventID());
+  analysis->FillNtupleDColumn(1, fEdepEvent);
+  analysis->AddNtupleRow();
+}
+\end{lstlisting}
+
+\subsection{Filtrage d'événements}
+
+\begin{lstlisting}[caption={Exemple : filtrage conditionnel}]
+void EventAction::EndOfEventAction(const G4Event* evt)
+{
+  // Ne sauvegarder que les evenements avec depot > seuil
+  if (fEdepEvent > 1.0*MeV) {
+    fRun->RecordEvent(evt->GetEventID(), fEdepEvent);
+  }
+}
+\end{lstlisting}
+
+\subsection{Affichage de progression}
+
+\begin{lstlisting}[caption={Exemple : affichage de progression}]
+void EventAction::BeginOfEventAction(const G4Event* evt)
+{
+  G4int eventID = evt->GetEventID();
+  if (eventID % 10000 == 0) {
+    G4cout << ">>> Event " << eventID << G4endl;
+  }
+}
+\end{lstlisting}
+
+% ==============================================================================
+\section{Diagramme de séquence}
+% ==============================================================================
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    node distance=0.5cm,
+    entity/.style={rectangle, draw=black, thick, minimum width=2.5cm, minimum height=0.8cm, fill=blue!10},
+    call/.style={->, thick, >=stealth},
+    return/.style={->, thick, >=stealth, dashed},
+    note/.style={rectangle, draw=gray, dashed, fill=yellow!10, font=\footnotesize, align=left}
+]
+
+% Entities
+\node[entity] (rm) at (0,0) {RunManager};
+\node[entity] (ea) at (5,0) {EventAction};
+\node[entity] (sa) at (10,0) {SteppingAction};
+
+% Lifelines
+\draw[thick] (rm.south) -- ++(0,-8);
+\draw[thick] (ea.south) -- ++(0,-8);
+\draw[thick] (sa.south) -- ++(0,-8);
+
+% Calls for one event
+\draw[call] (0,-1) -- (5,-1.5) node[midway, above, font=\footnotesize] {BeginOfEventAction()};
+\draw[call] (0,-2) -- (10,-2.5) node[midway, above, font=\footnotesize] {(tracking loop)};
+\draw[call] (10,-3) -- (10,-4) node[midway, right, font=\footnotesize] {UserSteppingAction()};
+\draw[return] (10,-4.5) -- (0,-5);
+\draw[call] (0,-5.5) -- (5,-6) node[midway, above, font=\footnotesize] {EndOfEventAction()};
+
+% Notes
+\node[note, right=0.5cm of sa] at (11,-3.5) {Accumulation\\fluence[k][m]};
+\node[note] at (5,-7.5) {(actuellement vide)};
+
+% Event boundary
+\draw[thick, gray, dashed] (-1,-0.5) rectangle (12,-7);
+\node[gray, font=\footnotesize] at (0.5,-0.7) {1 événement};
+
+\end{tikzpicture}
+\caption{Diagramme de séquence pour un événement}
+\label{fig:sequence}
+\end{figure}
+
+% ==============================================================================
+\section{Résumé}
+% ==============================================================================
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{4cm}p{10cm}@{}}
+\toprule
+\textbf{Aspect} & \textbf{Description} \\
+\midrule
+Fichier & \texttt{EventAction.cc} \\
+Classe & \texttt{EventAction : public G4UserEventAction} \\
+État actuel & Coquille vide (méthodes sans implémentation) \\
+Raison & L'accumulation se fait au niveau \texttt{SteppingAction} \\
+Problème identifié & Duplication des définitions (.hh et .cc) \\
+Correction & Choisir une seule approche (inline ou séparée) \\
+Extensions possibles & Histogrammes, filtrage, statistiques par événement \\
+\bottomrule
+\end{tabular}
+\caption{Résumé de l'analyse de \texttt{EventAction.cc}}
+\end{table}
+
+% ==============================================================================
+\section{Annexe : Classe de base \texttt{G4UserEventAction}}
+% ==============================================================================
+
+La classe \texttt{G4UserEventAction} de Geant4 définit l'interface suivante :
+
+\begin{lstlisting}[caption={Interface de G4UserEventAction (simplifiée)}]
+class G4UserEventAction {
+public:
+  G4UserEventAction() = default;
+  virtual ~G4UserEventAction() = default;
+  
+  // Appelees automatiquement par Geant4
+  virtual void BeginOfEventAction(const G4Event*) {}
+  virtual void EndOfEventAction(const G4Event*) {}
+  
+  // Acces a l'evenement courant
+  void SetEventManager(G4EventManager* manager);
+  
+protected:
+  G4EventManager* fpEventManager = nullptr;
+};
+\end{lstlisting}
+
+\subsection{Informations disponibles via \texttt{G4Event}}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Méthode} & \textbf{Information retournée} \\
+\midrule
+\texttt{GetEventID()} & Numéro de l'événement (0, 1, 2, ...) \\
+\texttt{GetNumberOfPrimaryVertex()} & Nombre de vertex primaires \\
+\texttt{GetPrimaryVertex(i)} & Accès au $i$-ème vertex primaire \\
+\texttt{GetHCofThisEvent()} & Collection des hits \\
+\texttt{GetDCofThisEvent()} & Collection des digits \\
+\texttt{GetTrajectoryContainer()} & Trajectoires des particules (si activé) \\
+\bottomrule
+\end{tabular}
+\caption{Méthodes utiles de \texttt{G4Event}}
+\end{table}
+
+\end{document}

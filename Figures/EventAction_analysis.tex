@@ -1,0 +1,163 @@
+
+\documentclass[a4paper,11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\geometry{margin=2.2cm}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{gray!5},
+  frame=single,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true
+}
+
+\title{Analyse détaillée de \texttt{EventAction.hh} et \texttt{EventAction.cc} (Geant4, MT)}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section*{Fichiers analysés}
+
+\subsection*{\texttt{EventAction.hh}}
+\begin{lstlisting}[language=C++]
+#pragma once
+#include "G4UserEventAction.hh"
+class RunAction;
+
+class EventAction : public G4UserEventAction {
+public:
+  explicit EventAction(RunAction* run) : fRun(run) {}
+  ~EventAction() override = default;
+  void BeginOfEventAction(const G4Event*) override {}
+  void EndOfEventAction(const G4Event*) override {}
+
+private:
+  RunAction* fRun = nullptr;
+};
+\end{lstlisting}
+
+\subsection*{\texttt{EventAction.cc}}
+\begin{lstlisting}[language=C++]
+#include "G4Event.hh"
+
+// NB: Le constructeur est déjà défini inline dans EventAction.hh :
+// explicit EventAction(RunAction* run) : fRun(run) {}
+
+void EventAction::BeginOfEventAction(const G4Event* /*evt*/)
+{
+  // Point d'entrée pour réinitialiser d'éventuels accumulateurs par événement.
+  // (Actuellement, rien à faire.)
+}
+
+void EventAction::EndOfEventAction(const G4Event* /*evt*/)
+{
+  // Point de sortie pour agrégation/exports par événement si besoin.
+  // (Actuellement, rien à faire.)
+}
+\end{lstlisting}
+
+\section{Rôle de \texttt{EventAction}}
+\texttt{EventAction} encapsule la logique \emph{par événement} d'une application Geant4. Les deux callbacks
+\texttt{BeginOfEventAction} et \texttt{EndOfEventAction} sont invoqués pour \emph{chaque événement} dans les threads workers
+(ainsi qu'en séquentiel), encadrant typiquement :
+\begin{itemize}
+  \item l'initialisation/réinitialisation de compteurs \emph{par événement},
+  \item l'agrégation finale de ce qui a été rempli au fil des steps,
+  \item l'éventuel remplissage d'ntuples (\texttt{AddNtupleRow}) côté worker.
+\end{itemize}
+
+\section{Multithread (MT) et durée de vie}
+\begin{itemize}
+  \item En mode MT, \textbf{chaque worker} instancie \textbf{sa propre} \texttt{EventAction} via \texttt{ActionInitialization::Build()}.
+  \item Le pointeur \texttt{fRun} référence la \texttt{RunAction} \emph{du même worker} (thread-local), passé par injection de dépendance.
+  \item Il n'y a pas d'appel à \texttt{EventAction} côté \emph{maître} (qui ne traite pas d'événements).
+\end{itemize}
+
+\section{Injection de dépendance \texttt{RunAction*}}
+\begin{itemize}
+  \item Le constructeur \texttt{explicit EventAction(RunAction* run)} met à disposition la \texttt{RunAction} worker pour:
+  \begin{itemize}
+    \item pousser des accumulables globaux (thread-locaux) via des méthodes type \texttt{run->AddEdep(x)},
+    \item accéder à des objets d'analyse (\texttt{G4AnalysisManager}) si on a choisi d'encapsuler leur usage dans \texttt{RunAction},
+    \item coordonner l'état entre \texttt{EventAction} et \texttt{SteppingAction}.
+  \end{itemize}
+  \item Le membre \texttt{RunAction* fRun} est laissé à \texttt{nullptr} par défaut, mais il est initialisé par le constructeur (donc non nul en pratique).
+\end{itemize}
+
+\section{Implémentation actuelle: minimaliste}
+Les deux callbacks sont vides, ce qui traduit une \emph{structure prête} à recevoir de la logique. C'est une base saine pour:
+\begin{itemize}
+  \item réinitialiser des compteurs au début d'événement,
+  \item rassembler et publier (ntuples, histos) à la fin d'événement.
+\end{itemize}
+
+\section{Patterns usuels \& exemples d'extension}
+\subsection*{1) Accumulateur par événement + push vers \texttt{RunAction}}
+\begin{lstlisting}[language=C++]
+// EventAction.hh
+class EventAction : public G4UserEventAction {
+public:
+  explicit EventAction(RunAction* run) : fRun(run) {}
+  void BeginOfEventAction(const G4Event*) override { fEdepEvent = 0.; }
+  void EndOfEventAction(const G4Event*) override {
+    fRun->AddEdep(fEdepEvent); // pousser vers l'accumulateur de run (worker)
+  }
+  void AddStepEdep(G4double x) { fEdepEvent += x; }
+private:
+  RunAction* fRun = nullptr;
+  G4double   fEdepEvent = 0.;
+};
+// SteppingAction.cc (extrait)
+void SteppingAction::UserSteppingAction(const G4Step* step) {
+  G4double edep = step->GetTotalEnergyDeposit();
+  if (edep > 0.) fEventAction->AddStepEdep(edep);
+}
+\end{lstlisting}
+
+\subsection*{2) Remplissage d'ntuples par événement}
+\begin{lstlisting}[language=C++]
+void EventAction::EndOfEventAction(const G4Event* evt) {
+  auto man = G4AnalysisManager::Instance();     // worker-local
+  man->FillNtupleDColumn(0, fEdepEvent);
+  man->AddNtupleRow();
+}
+\end{lstlisting}
+Avec \texttt{SetNtupleMerging(true)} activé (dans \texttt{RunAction}), le \emph{maître} fera \texttt{Write/Close} en fin de run.
+
+\subsection*{3) Accès à l'ID d'événement \& logs ciblés}
+\begin{lstlisting}[language=C++]
+void EventAction::BeginOfEventAction(const G4Event* evt) {
+  if (evt->GetEventID() % 1000 == 0) {
+    G4cout << "Start event " << evt->GetEventID() << G4endl;
+  }
+}
+\end{lstlisting}
+
+\section{Bonnes pratiques}
+\begin{itemize}
+  \item \textbf{Thread-safety}: ne pas accéder à des globales modifiables partagées; tout est \emph{thread-local} ici.
+  \item \textbf{Responsabilités claires}: \texttt{SteppingAction} accumule au fil des steps; \texttt{EventAction} réinitialise et agrège par événement; \texttt{RunAction} gère les agrégations de run et l'écriture finale.
+  \item \textbf{Performance}: éviter des I/O coûteuses à chaque événement si non nécessaires; bufferiser et laisser le \emph{maître} écrire.
+  \item \textbf{Robustesse}: valider que \texttt{fRun} n'est jamais nul (contrat d'usage via le constructeur).
+\end{itemize}
+
+\section{Pièges courants}
+\begin{itemize}
+  \item Oublier de réinitialiser les compteurs en \texttt{BeginOfEventAction} (contamination d'un événement au suivant).
+  \item Remplir des ntuples directement côté \emph{maître} (non applicable): le maître ne reçoit pas ces callbacks.
+  \item Mélanger des écritures fichier en workers sans \emph{merging} activé.
+\end{itemize}
+
+\section{Conclusion}
+La paire \texttt{EventAction.hh/.cc} proposée constitue une \emph{ossature} correcte et minimaliste pour gérer la logique par événement en Geant4. L'injection de \texttt{RunAction*} fournit le canal pour pousser des grandeurs agrégées vers le niveau \emph{run}. Pour une application opérationnelle, on ajoute généralement: (i) des accumulateurs par événement, (ii) le remplissage d'ntuples côté workers, et (iii) le merge/écriture finale côté maître via \texttt{RunAction}.
+\end{document}

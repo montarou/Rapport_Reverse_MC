@@ -1,0 +1,165 @@
+
+\documentclass[a4paper,11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\geometry{margin=2.2cm}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{gray!5},
+  frame=single,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true
+}
+
+\title{Analyse détaillée de \texttt{CsvWriter.hh} et \texttt{CsvWriter.cc}}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section*{Fichiers analysés}
+
+\subsection*{\texttt{CsvWriter.hh}}
+\begin{lstlisting}[language=C++]
+#pragma once
+#include <fstream>
+#include <string>
+#include <vector>
+
+class CsvWriter {
+public:
+  explicit CsvWriter(const std::string& path) { f_.open(path); }
+  ~CsvWriter() { if (f_.is_open()) f_.close(); }
+  void Row(const std::vector<std::string>& cols) {
+    bool first=true;
+    for (const auto& c : cols) {
+      if (!first) f_ << ",";
+      // échappement minimal
+      bool needQ = (c.find(',')!=std::string::npos) || (c.find('"')!=std::string::npos);
+      if (needQ) {
+        std::string q = "\"";
+        for (char ch : c) q += (ch=='"') ? "\"\"" : std::string(1,ch);
+        q += "\"";
+        f_ << q;
+      } else {
+        f_ << c;
+      }
+      first=false;
+    }
+    f_ << "\n";
+  }
+  void Close() { if (f_.is_open()) f_.close(); }
+
+private:
+  std::ofstream f_;
+};
+\end{lstlisting}
+
+\subsection*{\texttt{CsvWriter.cc}}
+\begin{lstlisting}[language=C++]
+#include "CsvWriter.hh"
+// simple wrapper ; rien à ajouter ici
+\end{lstlisting}
+
+\section{But de la classe}
+\texttt{CsvWriter} est un mince \emph{wrapper} autour de \texttt{std::ofstream} qui facilite l'écriture de lignes CSV depuis un tableau de chaînes. La méthode \texttt{Row} écrit chaque colonne en gérant un \textbf{échappement minimal} pour les virgules et les guillemets.
+
+\section{Comportement détaillé}
+\begin{itemize}
+  \item \textbf{Construction}: ouvre le fichier en écriture texte via \texttt{f\_.open(path)}. Pas de mode explicite (\texttt{std::ios::out}) mais c'est la valeur par défaut de \texttt{ofstream}.
+  \item \textbf{Destruction}: ferme le flux si resté ouvert.
+  \item \textbf{Row(cols)}:
+  \begin{itemize}
+    \item insère des virgules entre les colonnes;
+    \item si une colonne contient une virgule ou un guillemet, entoure la valeur de guillemets doubles et \textbf{double chaque guillemet intérieur} (\og \texttt{"} \fg{} devient \og \texttt{""} \fg{}) --- conforme à \emph{RFC 4180};
+    \item termine la ligne par \texttt{"\textbackslash n"} (LF).
+  \end{itemize}
+  \item \textbf{Close()}: fermeture explicite optionnelle.
+\end{itemize}
+
+\section{Conformité CSV \& cas limites}
+\begin{itemize}
+  \item \textbf{Nouvelles lignes dans une cellule}: la RFC exige l'encadrement par guillemets si le champ contient CR/LF. Ici, le test \texttt{needQ} ne couvre que \textbf{','} et \textbf{'"'}. \textbf{Amélioration}: inclure \texttt{'\textbackslash r'} et \texttt{'\textbackslash n'} dans le critère.
+  \item \textbf{Séparateur}: séparateur figé à \texttt{','}. Pour des locales qui utilisent la virgule décimale, on préfère parfois \texttt{';'} (CSV ``Excel'' FR). \textbf{Extension}: rendre le séparateur paramétrable.
+  \item \textbf{Encodage}: pas de BOM UTF-8; selon les cibles (Excel ancien), un BOM peut être souhaité.
+  \item \textbf{Ligne d'en-tête}: la classe ne la gère pas spécifiquement; à l'appelant d'écrire la première ligne d'en-tête (comme on le voit dans \texttt{RunAction.cc}).
+\end{itemize}
+
+\section{Robustesse I/O \& erreurs}
+\begin{itemize}
+  \item \textbf{Ouverture}: aucune vérification que \texttt{open} a réussi (disque, permissions). \textbf{Suggestion}: exposer \texttt{bool IsOpen()} ou lever une exception si l'ouverture échoue.
+  \item \textbf{Écriture}: pas de gestion d'échec (\texttt{badbit}/\texttt{failbit}). \textbf{Suggestion}: \texttt{f\_.exceptions(std::ofstream::failbit | std::ofstream::badbit);} ou retourner un \texttt{bool} depuis \texttt{Row}.
+  \item \textbf{Flush}: pas d'appel explicite à \texttt{flush()}; en pratique, suffisant, mais on peut \texttt{flush()} à la fin de \texttt{Row()} pour sécurité (au coût de performance).
+\end{itemize}
+
+\section{Conception C++ \& API}
+\begin{itemize}
+  \item \textbf{RAII}: le destructeur garantit la fermeture: c'est bien.
+  \item \textbf{Copie/move}: la classe ne supprime pas explicitement les opérations de \emph{copie/déplacement}. La copie implicite serait invalide (copier un \texttt{ofstream} n'a pas de sémantique). \textbf{Suggestion}: \texttt{CsvWriter(const CsvWriter\&)=delete;} et \texttt{CsvWriter\& operator=(const CsvWriter\&)=delete;}. Un move explicite peut être proposé si besoin.
+  \item \textbf{Thread-safety}: pas de synchronisation; à l'appelant de s'assurer qu'un fichier n'est pas écrit depuis plusieurs threads simultanément (cf. MT dans \texttt{RunAction.cc}).
+\end{itemize}
+
+\section{Extensions proposées}
+\begin{itemize}
+  \item \textbf{Personnalisation}: séparateur configurable, guillemet configurable, possibilité de forcer l'encadrement de toutes les colonnes.
+  \item \textbf{Support de types}: surcharge \texttt{Row} pour \texttt{std::vector<double>} ou itérateurs avec formatage (\texttt{std::to\_chars}, précision, locale).
+  \item \textbf{En-têtes \& commentaires}: méthodes \texttt{Header(...)} et \texttt{Comment(...)} (préfixe \texttt{\#}).
+  \item \textbf{BOM/encodage}: option \texttt{WriteUtf8Bom()}.
+\end{itemize}
+
+\section{Exemple de renforcement minimal}
+\begin{lstlisting}[language=C++]
+class CsvWriter {
+public:
+  explicit CsvWriter(const std::string& path, char sep=',')
+  : sep_(sep) {
+    f_.open(path, std::ios::out | std::ios::trunc);
+    if (!f_) throw std::runtime_error("CsvWriter: open failed: " + path);
+  }
+  ~CsvWriter() { Close(); }
+
+  bool Row(const std::vector<std::string>& cols) {
+    if (!f_) return false;
+    bool first = true;
+    for (const auto& c : cols) {
+      if (!first) f_ << sep_;
+      bool needQ = (c.find(sep_)!=std::string::npos) ||
+                   (c.find('"')!=std::string::npos) ||
+                   (c.find('\n')!=std::string::npos) ||
+                   (c.find('\r')!=std::string::npos);
+      if (needQ) {
+        f_ << '"';
+        for (char ch : c) f_ << (ch=='"' ? "\"\"" : std::string(1,ch));
+        f_ << '"';
+      } else {
+        f_ << c;
+      }
+      first = false;
+    }
+    f_ << '\n';
+    return bool(f_);
+  }
+
+  void Close() { if (f_.is_open()) f_.close(); }
+
+  CsvWriter(const CsvWriter&) = delete;
+  CsvWriter& operator=(const CsvWriter&) = delete;
+
+private:
+  std::ofstream f_;
+  char sep_;
+};
+\end{lstlisting}
+
+\section{Conclusion}
+\texttt{CsvWriter} remplit correctement sa fonction \emph{de base} (écriture de lignes CSV avec échappement des virgules et guillemets). Pour une utilisation robuste en production (I/O, MT, locales), on recommande d'ajouter des contrôles d'erreur, de couvrir CR/LF dans l'échappement, et de choisir une stratégie claire pour l'écriture concurrente (un fichier par thread ou \emph{merge} côté maître).
+\end{document}

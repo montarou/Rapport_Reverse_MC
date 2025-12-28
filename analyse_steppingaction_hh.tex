@@ -1,0 +1,870 @@
+\documentclass[11pt,a4paper]{article}
+
+% ============ PACKAGES ============
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, calc, fit, backgrounds, decorations.pathreplacing, chains}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{tcolorbox}
+\tcbuselibrary{listings, skins, breakable}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{multirow}
+
+% ============ CONFIGURATION ============
+\geometry{margin=2.5cm}
+
+% Couleurs pour le code
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.97,0.97,0.97}
+\definecolor{keywordblue}{rgb}{0.13,0.13,1}
+\definecolor{commentgreen}{rgb}{0.0,0.5,0.0}
+\definecolor{stringred}{rgb}{0.7,0.0,0.0}
+\definecolor{preprocessor}{rgb}{0.5,0.0,0.5}
+
+% Style pour les listings C++
+\lstdefinestyle{cppstyle}{
+    backgroundcolor=\color{backcolour},
+    commentstyle=\color{commentgreen}\itshape,
+    keywordstyle=\color{keywordblue}\bfseries,
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{stringred},
+    basicstyle=\ttfamily\small,
+    breakatwhitespace=false,
+    breaklines=true,
+    captionpos=b,
+    keepspaces=true,
+    numbers=left,
+    numbersep=5pt,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=2,
+    language=C++,
+    morekeywords={override, nullptr, unique_ptr, vector, string, explicit, 
+                  G4Step, G4UserSteppingAction, RunAction, SteppingAction, default},
+    morecomment=[l][\color{preprocessor}]{\#}
+}
+
+\lstset{style=cppstyle}
+
+% Boîtes colorées pour les notes
+\newtcolorbox{notebox}[1][]{
+    colback=blue!5!white,
+    colframe=blue!75!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+\newtcolorbox{warningbox}[1][]{
+    colback=orange!5!white,
+    colframe=orange!75!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+\newtcolorbox{infobox}[1][]{
+    colback=green!5!white,
+    colframe=green!50!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+\newtcolorbox{conceptbox}[1][]{
+    colback=purple!5!white,
+    colframe=purple!60!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+\newtcolorbox{physicsbox}[1][]{
+    colback=teal!5!white,
+    colframe=teal!60!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+% En-tête et pied de page
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\textit{Analyse de SteppingAction.hh}}
+\fancyhead[R]{\textit{Geant4 -- Reverse Computing}}
+\fancyfoot[C]{\thepage}
+
+% Titre
+\title{%
+    \vspace{-1cm}
+    \textbf{Analyse détaillée de \texttt{SteppingAction.hh}}\\[0.5em]
+    \large Déclaration de la classe de gestion des pas de simulation\\[0.3em]
+    \normalsize Projet Geant4 -- Reverse Computing
+}
+\author{Documentation technique}
+\date{\today}
+
+% ============ DOCUMENT ============
+\begin{document}
+
+\maketitle
+
+\tableofcontents
+\newpage
+
+% ==============================================================================
+\section{Vue d'ensemble}
+% ==============================================================================
+
+Le fichier \texttt{SteppingAction.hh} déclare la classe \texttt{SteppingAction}, qui hérite de \texttt{G4UserSteppingAction}. Cette classe est le \textbf{cœur du scoring} dans la simulation : elle intercepte chaque pas de particule pour accumuler la fluence dans les patchs sphériques.
+
+\begin{conceptbox}[Qu'est-ce qu'un "Step" dans Geant4 ?]
+Un \textbf{step} (pas) est l'unité fondamentale de propagation dans Geant4. Il représente le déplacement d'une particule entre deux points, délimité par :
+\begin{itemize}[noitemsep]
+    \item Une \textbf{interaction physique} (diffusion, absorption, production de secondaires)
+    \item Un \textbf{changement de volume} (traversée d'une frontière géométrique)
+    \item Une \textbf{limite utilisateur} (step maximum, énergie minimale)
+\end{itemize}
+Chaque step contient des informations sur la position, l'énergie, le temps, le volume, etc.
+\end{conceptbox}
+
+\subsection{Rôle dans le projet de Reverse Computing}
+
+Dans le contexte du calcul de fluence par méthode adjointe :
+
+\begin{enumerate}
+    \item \textbf{Détection} : Identifier les pas effectués dans la coquille sphérique (\texttt{ShellLV})
+    \item \textbf{Localisation} : Calculer les coordonnées sphériques $(\theta, \phi)$ du point d'entrée
+    \item \textbf{Indexation} : Déterminer le patch $(k, m)$ correspondant via \texttt{PatchGrid}
+    \item \textbf{Accumulation} : Ajouter le poids statistique à \texttt{fFluence[k][m]}
+\end{enumerate}
+
+% ==============================================================================
+\section{Code source complet}
+% ==============================================================================
+
+\begin{lstlisting}[caption={SteppingAction.hh -- Code source complet}, label={lst:steppingaction_hh}]
+#ifndef STEPPINGACTION_HH
+#define STEPPINGACTION_HH
+
+#pragma once
+#include "G4UserSteppingAction.hh"
+class RunAction;
+
+class SteppingAction : public G4UserSteppingAction {
+public:
+  explicit SteppingAction(RunAction* run) : fRun(run) {}
+  ~SteppingAction() override = default;
+  void UserSteppingAction(const G4Step* step) override;
+
+private:
+  RunAction* fRun = nullptr;
+};
+
+#endif // STEPPINGACTION_HH
+\end{lstlisting}
+
+\begin{notebox}[Compacité du code]
+Ce fichier header est remarquablement concis (17 lignes) tout en définissant une classe fonctionnelle complète. Cette compacité est obtenue grâce à :
+\begin{itemize}[noitemsep]
+    \item Définitions inline du constructeur et destructeur
+    \item Forward declaration de \texttt{RunAction}
+    \item Utilisation de \texttt{= default} pour le destructeur
+\end{itemize}
+\end{notebox}
+
+% ==============================================================================
+\section{Analyse ligne par ligne}
+% ==============================================================================
+
+\subsection{Gardes d'inclusion (lignes 1--4)}
+
+\begin{lstlisting}[numbers=none]
+#ifndef STEPPINGACTION_HH
+#define STEPPINGACTION_HH
+
+#pragma once
+\end{lstlisting}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{5cm}p{8.5cm}@{}}
+\toprule
+\textbf{Directive} & \textbf{Rôle} \\
+\midrule
+\texttt{\#ifndef STEPPINGACTION\_HH} & Vérifie si le symbole n'est pas déjà défini \\
+\texttt{\#define STEPPINGACTION\_HH} & Définit le symbole pour les inclusions futures \\
+\texttt{\#pragma once} & Alternative moderne (non standard ISO) \\
+\bottomrule
+\end{tabular}
+\caption{Mécanismes de protection contre les inclusions multiples}
+\end{table}
+
+\begin{warningbox}[Redondance des gardes]
+Comme dans les autres fichiers du projet, la double protection est redondante. Recommandation : choisir \textbf{une seule} méthode pour la cohérence :
+\begin{itemize}[noitemsep]
+    \item \texttt{\#ifndef}/\texttt{\#define} : Standard C++, 100\% portable
+    \item \texttt{\#pragma once} : Plus simple, supporté par tous les compilateurs modernes
+\end{itemize}
+\end{warningbox}
+
+\subsection{Inclusion (ligne 5)}
+
+\begin{lstlisting}[numbers=none]
+#include "G4UserSteppingAction.hh"
+\end{lstlisting}
+
+Cette inclusion apporte la définition de la classe de base \texttt{G4UserSteppingAction}, nécessaire pour :
+\begin{itemize}
+    \item Déclarer l'héritage (\texttt{: public G4UserSteppingAction})
+    \item Connaître la signature de \texttt{UserSteppingAction()} à surcharger
+    \item Accéder aux types Geant4 associés (\texttt{G4Step}, etc.)
+\end{itemize}
+
+\subsection{Forward declaration (ligne 6)}
+
+\begin{lstlisting}[numbers=none]
+class RunAction;
+\end{lstlisting}
+
+\begin{conceptbox}[Forward Declaration de \texttt{RunAction}]
+La déclaration anticipée informe le compilateur que \texttt{RunAction} est une classe, sans inclure sa définition complète.
+
+\textbf{Pourquoi c'est suffisant ici ?}
+\begin{itemize}[noitemsep]
+    \item \texttt{fRun} est un \textbf{pointeur} (\texttt{RunAction*})
+    \item Un pointeur a toujours la même taille (8 bytes sur 64-bit)
+    \item Le compilateur n'a pas besoin de connaître la structure interne
+\end{itemize}
+
+\textbf{Quand faudrait-il inclure \texttt{RunAction.hh} ?}
+\begin{itemize}[noitemsep]
+    \item Si on appelait des méthodes de \texttt{RunAction} dans le header
+    \item Si on déclarait un membre \texttt{RunAction} (pas un pointeur)
+    \item Si on héritait de \texttt{RunAction}
+\end{itemize}
+\end{conceptbox}
+
+\subsection{Déclaration de la classe (ligne 8)}
+
+\begin{lstlisting}[numbers=none]
+class SteppingAction : public G4UserSteppingAction {
+\end{lstlisting}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    class/.style={rectangle, draw=black, thick, minimum width=5cm, minimum height=1.2cm, align=center},
+    arrow/.style={->, thick, >=stealth}
+]
+
+% Classes
+\node[class, fill=gray!20] (base) at (0,2) {\textbf{G4UserSteppingAction}\\{\footnotesize (Geant4 kernel)}};
+\node[class, fill=blue!20] (derived) at (0,0) {\textbf{SteppingAction}\\{\footnotesize (Utilisateur)}};
+
+% Inheritance
+\draw[arrow] (derived) -- (base) node[midway, right, font=\footnotesize] {hérite de};
+
+% Virtual method
+\node[right=1cm of base, font=\footnotesize\ttfamily, align=left] {
+    virtual void\\
+    UserSteppingAction(G4Step*)
+};
+
+\draw[->, dashed, gray] (base.east) -- ++(0.5,0);
+
+\end{tikzpicture}
+\caption{Relation d'héritage de \texttt{SteppingAction}}
+\label{fig:inheritance}
+\end{figure}
+
+\subsection{Constructeur (ligne 10)}
+
+\begin{lstlisting}[numbers=none]
+  explicit SteppingAction(RunAction* run) : fRun(run) {}
+\end{lstlisting}
+
+Cette ligne définit un constructeur \textbf{inline} complet.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{4.5cm}p{9cm}@{}}
+\toprule
+\textbf{Élément} & \textbf{Description} \\
+\midrule
+\texttt{explicit} & Empêche les conversions implicites \\
+\texttt{SteppingAction(...)} & Nom du constructeur = nom de la classe \\
+\texttt{RunAction* run} & Paramètre : pointeur vers l'action de run \\
+\texttt{: fRun(run)} & Liste d'initialisation : initialise \texttt{fRun} \\
+\texttt{\{\}} & Corps vide (tout est fait dans l'initialisation) \\
+\bottomrule
+\end{tabular}
+\caption{Décomposition du constructeur}
+\end{table}
+
+\begin{infobox}[Liste d'initialisation vs Affectation]
+\textbf{Liste d'initialisation} (recommandé) :
+\begin{lstlisting}[numbers=none]
+SteppingAction(RunAction* run) : fRun(run) {}
+\end{lstlisting}
+
+\textbf{Affectation dans le corps} (moins efficace) :
+\begin{lstlisting}[numbers=none]
+SteppingAction(RunAction* run) { fRun = run; }
+\end{lstlisting}
+
+La liste d'initialisation est préférable car :
+\begin{enumerate}[noitemsep]
+    \item Elle initialise directement (pas de construction par défaut puis affectation)
+    \item Elle est obligatoire pour les membres \texttt{const} et les références
+    \item Elle est plus efficace pour les types complexes
+\end{enumerate}
+\end{infobox}
+
+\subsubsection{Le mot-clé \texttt{explicit}}
+
+\begin{lstlisting}[numbers=none]
+explicit SteppingAction(RunAction* run)
+\end{lstlisting}
+
+\begin{conceptbox}[Pourquoi \texttt{explicit} ?]
+Sans \texttt{explicit}, le compilateur pourrait effectuer des conversions implicites :
+\begin{lstlisting}[numbers=none]
+void SomeFunction(SteppingAction sa);
+
+RunAction* ra = new RunAction();
+SomeFunction(ra);  // ERREUR avec explicit
+                   // Compilerait sans explicit!
+\end{lstlisting}
+
+Avec \texttt{explicit}, la conversion doit être explicite :
+\begin{lstlisting}[numbers=none]
+SomeFunction(SteppingAction(ra));  // OK : conversion explicite
+\end{lstlisting}
+\end{conceptbox}
+
+\subsection{Destructeur (ligne 11)}
+
+\begin{lstlisting}[numbers=none]
+  ~SteppingAction() override = default;
+\end{lstlisting}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{3.5cm}p{10cm}@{}}
+\toprule
+\textbf{Élément} & \textbf{Signification} \\
+\midrule
+\texttt{\textasciitilde SteppingAction()} & Déclaration du destructeur \\
+\texttt{override} & Confirme la surcharge du destructeur virtuel de la base \\
+\texttt{= default} & Le compilateur génère l'implémentation par défaut \\
+\bottomrule
+\end{tabular}
+\caption{Décomposition du destructeur}
+\end{table}
+
+\begin{notebox}[Pourquoi \texttt{= default} ?]
+Le destructeur par défaut :
+\begin{itemize}[noitemsep]
+    \item Appelle les destructeurs des membres (\texttt{fRun} est un pointeur brut, pas de libération)
+    \item Appelle le destructeur de la classe de base
+    \item Ne libère \textbf{pas} la mémoire pointée par \texttt{fRun} (propriété externe)
+\end{itemize}
+
+C'est correct ici car \texttt{SteppingAction} ne \textbf{possède pas} \texttt{RunAction} ; il n'a qu'une référence vers lui.
+\end{notebox}
+
+\subsection{Méthode virtuelle (ligne 12)}
+
+\begin{lstlisting}[numbers=none]
+  void UserSteppingAction(const G4Step* step) override;
+\end{lstlisting}
+
+C'est la méthode clé de la classe, appelée par Geant4 à \textbf{chaque pas} de simulation.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{4cm}p{9.5cm}@{}}
+\toprule
+\textbf{Élément} & \textbf{Description} \\
+\midrule
+\texttt{void} & Pas de valeur de retour \\
+\texttt{UserSteppingAction} & Nom imposé par Geant4 \\
+\texttt{const G4Step* step} & Pointeur vers le pas courant (lecture seule) \\
+\texttt{override} & Surcharge de la méthode virtuelle de la base \\
+\bottomrule
+\end{tabular}
+\caption{Signature de \texttt{UserSteppingAction}}
+\end{table}
+
+\begin{physicsbox}[Informations disponibles via \texttt{G4Step}]
+L'objet \texttt{G4Step} donne accès à une multitude d'informations :
+
+\textbf{Points de début et fin du pas :}
+\begin{itemize}[noitemsep]
+    \item \texttt{GetPreStepPoint()} : État au début du pas
+    \item \texttt{GetPostStepPoint()} : État à la fin du pas
+\end{itemize}
+
+\textbf{Chaque point (\texttt{G4StepPoint}) contient :}
+\begin{itemize}[noitemsep]
+    \item Position : \texttt{GetPosition()} $\rightarrow$ \texttt{G4ThreeVector}
+    \item Énergie cinétique : \texttt{GetKineticEnergy()}
+    \item Temps global : \texttt{GetGlobalTime()}
+    \item Volume physique : \texttt{GetPhysicalVolume()}
+    \item Poids statistique : \texttt{GetWeight()}
+\end{itemize}
+
+\textbf{Informations du pas lui-même :}
+\begin{itemize}[noitemsep]
+    \item \texttt{GetStepLength()} : Longueur du pas
+    \item \texttt{GetTotalEnergyDeposit()} : Énergie déposée
+    \item \texttt{GetTrack()} : Accès à la particule
+\end{itemize}
+\end{physicsbox}
+
+\subsection{Membre privé (lignes 14--15)}
+
+\begin{lstlisting}[numbers=none]
+private:
+  RunAction* fRun = nullptr;
+\end{lstlisting}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{3cm}p{4cm}p{6.5cm}@{}}
+\toprule
+\textbf{Élément} & \textbf{Type} & \textbf{Description} \\
+\midrule
+\texttt{fRun} & \texttt{RunAction*} & Pointeur vers l'action de run \\
+\texttt{= nullptr} & Initialisation & Valeur par défaut (C++11) \\
+\bottomrule
+\end{tabular}
+\caption{Membre privé de la classe}
+\end{table}
+
+\begin{notebox}[Initialisation in-class (C++11)]
+La syntaxe \texttt{= nullptr} dans la déclaration du membre est une \textbf{initialisation par défaut} introduite en C++11.
+
+\textbf{Avantages :}
+\begin{itemize}[noitemsep]
+    \item Garantit une valeur initiale même si le constructeur l'oublie
+    \item Documente la valeur par défaut attendue
+    \item Évite les comportements indéfinis (pointeur non initialisé)
+\end{itemize}
+
+\textbf{Note :} Dans ce cas, le constructeur écrase cette valeur avec le paramètre \texttt{run}.
+\end{notebox}
+
+% ==============================================================================
+\section{Diagramme de la classe}
+% ==============================================================================
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    class/.style={
+        rectangle, draw=black, thick,
+        minimum width=7.5cm,
+        align=left,
+        font=\ttfamily\small
+    }
+]
+
+% Class box with three compartments
+\node[class, fill=blue!10] (name) at (0, 2.5) {\textbf{SteppingAction}};
+
+\node[class, fill=yellow!10, below=-0.02cm of name] (attrs) {
+    \underline{Attributs privés}\\[0.2em]
+    - fRun : RunAction* = nullptr
+};
+
+\node[class, fill=green!10, below=-0.02cm of attrs] (methods) {
+    \underline{Méthodes publiques}\\[0.2em]
+    + \textbf{explicit} SteppingAction(RunAction*)\\
+    + \textasciitilde SteppingAction() = default\\
+    + UserSteppingAction(const G4Step*) : void
+};
+
+% Inheritance
+\node[class, fill=gray!20, above=0.8cm of name, minimum width=5.5cm] (base) {
+    \textbf{G4UserSteppingAction}\\
+    {\footnotesize (Geant4)}
+};
+
+\draw[->, thick] (name.north) -- (base.south);
+
+% Association with RunAction
+\node[class, fill=purple!10, right=2cm of attrs, minimum width=3.5cm] (runaction) {
+    \textbf{RunAction}\\[0.2em]
+    GetPatch()\\
+    Fluence()
+};
+
+\draw[->, thick, dashed] (attrs.east) -- (runaction.west) 
+    node[midway, above, font=\footnotesize] {utilise};
+
+\end{tikzpicture}
+\caption{Diagramme UML de la classe \texttt{SteppingAction}}
+\label{fig:uml}
+\end{figure}
+
+% ==============================================================================
+\section{Position dans l'architecture Geant4}
+% ==============================================================================
+
+\subsection{Hiérarchie des actions utilisateur}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    node distance=0.6cm,
+    action/.style={rectangle, draw=black, thick, minimum width=4.5cm, minimum height=0.9cm, align=center, fill=gray!15},
+    current/.style={rectangle, draw=red, very thick, minimum width=4.5cm, minimum height=0.9cm, align=center, fill=yellow!30},
+    arrow/.style={->, thick, >=stealth}
+]
+
+% Geant4 classes
+\node[action] (run) {G4UserRunAction};
+\node[action, below=of run] (event) {G4UserEventAction};
+\node[action, below=of event] (track) {G4UserTrackingAction};
+\node[current, below=of track] (step) {G4UserSteppingAction};
+\node[action, below=of step] (stack) {G4UserStackingAction};
+
+% Granularity labels
+\node[right=1.5cm of run, font=\footnotesize, gray] {1 appel / run};
+\node[right=1.5cm of event, font=\footnotesize, gray] {$N$ appels / run};
+\node[right=1.5cm of track, font=\footnotesize, gray] {$\sim 10^3$ appels / événement};
+\node[right=1.5cm of step, font=\footnotesize, gray, text=red] {$\sim 10^5$ appels / événement};
+\node[right=1.5cm of stack, font=\footnotesize, gray] {Variable};
+
+% Arrows showing nesting
+\draw[arrow, gray] (run.south west) -- ++(-0.5, -0.3) -- ++(0, -3.5) -- ++(0.5, -0.3);
+\draw[arrow, gray] (event.south west) -- ++(-0.3, -0.2) -- ++(0, -2.2) -- ++(0.3, -0.2);
+
+\end{tikzpicture}
+\caption{Hiérarchie des classes d'action (SteppingAction en surbrillance)}
+\label{fig:hierarchy}
+\end{figure}
+
+\begin{warningbox}[Performance critique]
+\texttt{UserSteppingAction} est appelée à \textbf{chaque pas} de \textbf{chaque particule}. Pour une simulation typique :
+\begin{itemize}[noitemsep]
+    \item $10^6$ événements primaires
+    \item $\sim 100$ pas par particule primaire
+    \item $\sim 10$ particules secondaires par événement
+\end{itemize}
+$\Rightarrow$ \textbf{$\sim 10^9$ appels} à \texttt{UserSteppingAction}
+
+\textbf{Conséquence :} Le code dans cette méthode doit être \textbf{hautement optimisé}.
+\end{warningbox}
+
+\subsection{Cycle d'un pas de simulation}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    node distance=1.2cm,
+    process/.style={rectangle, draw=black, thick, minimum width=4cm, minimum height=0.8cm, align=center, fill=blue!15},
+    decision/.style={diamond, draw=black, thick, minimum width=2cm, aspect=2, align=center, fill=orange!20},
+    arrow/.style={->, thick, >=stealth},
+    label/.style={font=\footnotesize}
+]
+
+% Nodes
+\node[process] (transport) {Transport de la particule};
+\node[process, below=of transport] (physics) {Application des processus physiques};
+\node[process, below=of physics] (stepping) {UserSteppingAction()};
+\node[decision, below=of stepping] (alive) {Particule\\vivante ?};
+\node[process, below left=1cm and 1cm of alive] (next) {Pas suivant};
+\node[process, below right=1cm and 1cm of alive] (end) {Fin du tracking};
+
+% Arrows
+\draw[arrow] (transport) -- (physics);
+\draw[arrow] (physics) -- (stepping);
+\draw[arrow] (stepping) -- (alive);
+\draw[arrow] (alive) -- node[label, left] {Oui} (next);
+\draw[arrow] (alive) -- node[label, right] {Non} (end);
+\draw[arrow] (next.north) -- ++(-0, 0.5) -| ([xshift=-1.5cm]transport.west) -- (transport.west);
+
+% Highlight
+\draw[red, very thick, rounded corners] ([xshift=-0.3cm, yshift=0.3cm]stepping.north west) rectangle ([xshift=0.3cm, yshift=-0.3cm]stepping.south east);
+
+\end{tikzpicture}
+\caption{Cycle de vie d'un pas -- \texttt{UserSteppingAction} en rouge}
+\label{fig:stepcycle}
+\end{figure}
+
+% ==============================================================================
+\section{Interaction avec les autres classes}
+% ==============================================================================
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    node distance=2cm,
+    class/.style={rectangle, draw=black, thick, minimum width=3cm, minimum height=1.3cm, align=center, fill=blue!10},
+    current/.style={rectangle, draw=red, very thick, minimum width=3.5cm, minimum height=1.3cm, align=center, fill=yellow!20},
+    data/.style={rectangle, draw=green!50!black, thick, minimum width=2.5cm, minimum height=1cm, align=center, fill=green!10},
+    arrow/.style={->, thick, >=stealth},
+    label/.style={font=\footnotesize, fill=white, inner sep=2pt}
+]
+
+% Classes
+\node[current] (step) {\textbf{SteppingAction}};
+\node[class, above left=1.5cm and 2cm of step] (g4step) {G4Step};
+\node[class, above right=1.5cm and 2cm of step] (run) {RunAction};
+\node[data, right=2.5cm of step] (patch) {PatchGrid};
+\node[data, below right=1.5cm and 2cm of step] (fluence) {fFluence[k][m]};
+\node[class, below left=1.5cm and 2cm of step] (lv) {G4LogicalVolume};
+
+% Arrows with labels
+\draw[arrow] (g4step) -- (step) node[label, midway] {paramètre};
+\draw[arrow] (step) -- (run) node[label, midway] {fRun};
+\draw[arrow] (run) -- (patch) node[label, midway] {GetPatch()};
+\draw[arrow] (run) -- (fluence) node[label, midway] {Fluence()};
+\draw[arrow] (step) -- (lv) node[label, midway] {GetName()};
+
+% Data flow
+\draw[arrow, blue, dashed] (step) to[bend right=20] node[label, below] {IndexOf()} (patch);
+\draw[arrow, blue, dashed] (step) to[bend left=30] node[label, right] {+= weight} (fluence);
+
+\end{tikzpicture}
+\caption{Interactions de \texttt{SteppingAction} avec les autres classes}
+\label{fig:interactions}
+\end{figure}
+
+\subsection{Flux de données détaillé}
+
+\begin{enumerate}
+    \item \textbf{Réception du pas} : Geant4 appelle \texttt{UserSteppingAction(step)}
+    \item \textbf{Extraction des informations} :
+    \begin{itemize}[noitemsep]
+        \item Position : \texttt{step->GetPreStepPoint()->GetPosition()}
+        \item Volume : \texttt{GetTouchableHandle()->GetVolume()->GetLogicalVolume()}
+        \item Poids : \texttt{step->GetPreStepPoint()->GetWeight()}
+    \end{itemize}
+    \item \textbf{Filtrage} : Vérifier si le volume est \texttt{"ShellLV"}
+    \item \textbf{Conversion} : Coordonnées cartésiennes $(x, y, z) \rightarrow$ sphériques $(\theta, \phi)$
+    \item \textbf{Indexation} : \texttt{fRun->GetPatch()->IndexOf(theta, phi, k, m)}
+    \item \textbf{Accumulation} : \texttt{fRun->Fluence()[k][m] += weight}
+\end{enumerate}
+
+% ==============================================================================
+\section{Comparaison avec l'implémentation (.cc)}
+% ==============================================================================
+
+Pour référence, voici un aperçu de l'implémentation dans \texttt{SteppingAction.cc} :
+
+\begin{lstlisting}[caption={Extrait de SteppingAction.cc}]
+void SteppingAction::UserSteppingAction(const G4Step* step)
+{
+  // Filtre : on ne score que les pas dans la coquille
+  const auto* pre = step->GetPreStepPoint();
+  const auto* lv  = pre->GetTouchableHandle()
+                       ->GetVolume()->GetLogicalVolume();
+  if (!lv) return;
+  if (lv->GetName() != "ShellLV") return;
+
+  // Coordonnees spheriques
+  const auto x = pre->GetPosition();
+  const double r  = x.mag();
+  if (r <= 0.) return;
+
+  const double th = std::acos(x.z()/r);    // [0, pi]
+  double ph = std::atan2(x.y(), x.x());    // [-pi, pi]
+  if (ph < 0) ph += 2.0*M_PI;              // [0, 2pi)
+
+  // Indexation et accumulation
+  int k, m;
+  fRun->GetPatch()->IndexOf(th, ph, k, m);
+  fRun->Fluence()[k][m] += pre->GetWeight();
+}
+\end{lstlisting}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{3cm}p{5cm}p{5.5cm}@{}}
+\toprule
+\textbf{Étape} & \textbf{Code} & \textbf{Formule mathématique} \\
+\midrule
+Position & \texttt{pre->GetPosition()} & $(x, y, z)$ en mm \\
+Rayon & \texttt{x.mag()} & $r = \sqrt{x^2 + y^2 + z^2}$ \\
+Angle polaire & \texttt{std::acos(x.z()/r)} & $\theta = \arccos(z/r)$ \\
+Angle azimutal & \texttt{std::atan2(y, x)} & $\phi = \text{atan2}(y, x)$ \\
+\bottomrule
+\end{tabular}
+\caption{Conversion coordonnées cartésiennes $\rightarrow$ sphériques}
+\end{table}
+
+% ==============================================================================
+\section{Améliorations suggérées}
+% ==============================================================================
+
+\subsection{Accesseur const pour \texttt{fRun}}
+
+Ajouter un accesseur pour le debugging :
+
+\begin{lstlisting}[caption={Accesseur pour le membre privé}]
+class SteppingAction : public G4UserSteppingAction {
+public:
+  // ... existant ...
+  
+  // Accesseur (optionnel, pour debugging)
+  const RunAction* GetRunAction() const { return fRun; }
+};
+\end{lstlisting}
+
+\subsection{Validation du pointeur}
+
+Ajouter une assertion dans le constructeur :
+
+\begin{lstlisting}[caption={Validation du pointeur}]
+#include <cassert>
+
+explicit SteppingAction(RunAction* run) : fRun(run) {
+    assert(fRun != nullptr && "RunAction pointer cannot be null");
+}
+\end{lstlisting}
+
+\subsection{Version avec \texttt{gsl::not\_null} (Guidelines Support Library)}
+
+Pour une sécurité accrue avec la GSL :
+
+\begin{lstlisting}[caption={Utilisation de gsl::not\_null}]
+#include <gsl/gsl>
+
+class SteppingAction : public G4UserSteppingAction {
+public:
+  explicit SteppingAction(gsl::not_null<RunAction*> run) 
+      : fRun(run.get()) {}
+      
+private:
+  RunAction* fRun;  // Garanti non-null a la construction
+};
+\end{lstlisting}
+
+\subsection{Optimisation : cache du pointeur PatchGrid}
+
+Pour éviter l'indirection \texttt{fRun->GetPatch()} à chaque pas :
+
+\begin{lstlisting}[caption={Cache du pointeur vers PatchGrid}]
+class SteppingAction : public G4UserSteppingAction {
+public:
+  explicit SteppingAction(RunAction* run) 
+      : fRun(run), fPatch(nullptr) {}
+  
+  void SetPatchGrid(PatchGrid* patch) { fPatch = patch; }
+  
+private:
+  RunAction* fRun = nullptr;
+  PatchGrid* fPatch = nullptr;  // Cache pour performance
+};
+\end{lstlisting}
+
+% ==============================================================================
+\section{Résumé}
+% ==============================================================================
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{4cm}p{9.5cm}@{}}
+\toprule
+\textbf{Aspect} & \textbf{Description} \\
+\midrule
+Fichier & \texttt{SteppingAction.hh} \\
+Lignes de code & 17 (très compact) \\
+Classe & \texttt{SteppingAction : public G4UserSteppingAction} \\
+Rôle & Intercepter chaque pas pour accumuler la fluence \\
+Méthode clé & \texttt{UserSteppingAction(const G4Step*)} \\
+Membre & \texttt{fRun} : pointeur vers \texttt{RunAction} \\
+Fréquence d'appel & $\sim 10^5$ fois par événement \\
+Criticité performance & \textbf{Très haute} \\
+\bottomrule
+\end{tabular}
+\caption{Résumé des caractéristiques de \texttt{SteppingAction.hh}}
+\end{table}
+
+% ==============================================================================
+\section{Annexe : Classe de base \texttt{G4UserSteppingAction}}
+% ==============================================================================
+
+\begin{lstlisting}[caption={Interface de G4UserSteppingAction (simplifiée)}]
+class G4UserSteppingAction {
+public:
+  G4UserSteppingAction();
+  virtual ~G4UserSteppingAction();
+  
+  // Methode principale a surcharger
+  virtual void UserSteppingAction(const G4Step*) {}
+  
+  // Acces au gestionnaire de stepping
+  void SetSteppingManagerPointer(G4SteppingManager* pValue);
+  
+protected:
+  G4SteppingManager* fpSteppingManager;
+};
+\end{lstlisting}
+
+\subsection{Méthodes utiles de \texttt{G4SteppingManager}}
+
+Accessibles via \texttt{fpSteppingManager} :
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Méthode} & \textbf{Description} \\
+\midrule
+\texttt{GetfCurrentVolume()} & Volume physique courant \\
+\texttt{GetfCurrentProcess()} & Processus physique appliqué \\
+\texttt{GetfN2ndariesAtRestDoIt()} & Nombre de secondaires (at rest) \\
+\texttt{GetfN2ndariesAlongStepDoIt()} & Nombre de secondaires (along step) \\
+\texttt{GetfN2ndariesPostStepDoIt()} & Nombre de secondaires (post step) \\
+\bottomrule
+\end{tabular}
+\caption{Méthodes du \texttt{G4SteppingManager}}
+\end{table}
+
+% ==============================================================================
+\section{Annexe : Bonnes pratiques de performance}
+% ==============================================================================
+
+\begin{notebox}[Optimisation de \texttt{UserSteppingAction}]
+Étant donné la fréquence d'appel extrême, voici les bonnes pratiques :
+
+\begin{enumerate}
+    \item \textbf{Filtrer tôt} : Retourner immédiatement si le pas n'est pas pertinent
+    \begin{lstlisting}[numbers=none]
+if (lv->GetName() != "ShellLV") return;  // Sortie rapide
+    \end{lstlisting}
+    
+    \item \textbf{Éviter les allocations} : Pas de \texttt{new}, \texttt{std::string} temporaires
+    
+    \item \textbf{Utiliser des références} : Éviter les copies
+    \begin{lstlisting}[numbers=none]
+const auto& pos = pre->GetPosition();  // Reference, pas copie
+    \end{lstlisting}
+    
+    \item \textbf{Précalculer} : Stocker les constantes hors de la boucle
+    
+    \item \textbf{Inlining} : Les petites fonctions appelées doivent être inline
+\end{enumerate}
+\end{notebox}
+
+\end{document}

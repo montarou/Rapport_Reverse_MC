@@ -1,0 +1,483 @@
+
+
+
+
+\noindent \textbf{Hi\'{e}rarchie des Volumes}
+
+La structure hi\'{e}rarchique des volumes physiques est la suivante :
+
+
+
+\begin{verbatim}
+WorldPV (vide)
+├── WaterCylPV (eau)
+├── MicroSpherePV (eau - cœur)
+├── ShellPV (eau - coquille) [VOLUME DE SCORING]
+├── FrontCounterPV (vide - plan 1)
+└── PreWaterCounterPV (vide - plan 2)
+\end{verbatim}
+
+Tous les volumes filles sont plac\'{e}s dans le volume monde, sans imbrication suppl\'{e}mentaire.
+
+\section{Source de Particules}
+
+\subsection{Configuration de la Source}
+
+La source de particules primaires est d\'{e}finie dans \texttt{PrimaryGeneratorAction.cc} :
+
+\begin{itemize}
+    \item \textbf{Type de particule :} Photons gamma (\texttt{gamma})
+    \item \textbf{\'{e}nergie :} $E = 20$ keV (domaine des rayons X mous)
+    \item \textbf{Position :} Origine du syst\`{e}me de coordonn\'{e}es, $(x,y,z) = (0,0,0)$
+    \item \textbf{Direction :} Conique, centr\'{e}e sur l'axe $+z$
+\end{itemize}
+
+\subsection{Distribution Angulaire}
+
+La direction des photons est \'{e}chantillonn\'{e}e dans un cône de demi-angle $\alpha = 10°$ :
+
+\begin{align}
+    \cos\theta &\sim \mathcal{U}[\cos\alpha, 1] = \mathcal{U}[0.9848, 1] \\
+    \phi &\sim \mathcal{U}[0, 2\pi]
+\end{align}
+
+où $\theta$ est l'angle polaire par rapport à l'axe $+z$ et $\phi$ l'angle azimutal.
+
+L'impl\'{e}mentation utilise la m\'{e}thode de transformation inverse :
+\begin{lstlisting}[language=C++]
+const G4double cosMin = std::cos(alpha);
+const G4double u  = G4UniformRand();  // [0,1)
+const G4double v  = G4UniformRand();  // [0,1)
+const G4double cosTh = cosMin + (1.0 - cosMin)*u;
+const G4double phi   = 2.*CLHEP::pi * v;
+\end{lstlisting}
+
+Cette m\'{e}thode garantit une distribution uniforme en angle solide dans le cône.
+
+\subsection{Justification Physique}
+
+Le choix d'une source conique à 10° permet de :
+\begin{itemize}
+    \item Simuler un faisceau collimat\'{e} r\'{e}aliste
+    \item Couvrir la section du cylindre d'eau ($R = 2.5$ cm à $z = 10$ cm)
+    \item R\'{e}duire le temps de calcul en \'{e}vitant les photons qui manqueraient la cible
+\end{itemize}
+
+À la position du cylindre, le rayon maximal du faisceau est :
+\begin{equation}
+    r_{\text{max}} = z_{\text{front}} \times \tan(10°) \approx 10 \times 0.176 = 1.76 \text{ cm} < 2.5 \text{ cm}
+\end{equation}
+
+\section{Discr\'{e}tisation Sph\'{e}rique (PatchGrid)}
+
+\subsection{Principe}
+
+La surface de la coquille est divis\'{e}e en patches sph\'{e}riques pour l'accumulation de la fluence. Cette discr\'{e}tisation utilise un maillage $(\theta, \phi)$ :
+
+\begin{itemize}
+    \item $N_\theta = 36$ divisions polaires (latitude)
+    \item $N_\phi = 72$ divisions azimutales (longitude)
+    \item Total : $N_{\text{patches}} = 36 \times 72 = 2592$ patches
+\end{itemize}
+
+\subsection{Maillage Angulaire}
+
+\subsubsection{Direction Polaire}
+
+La variable polaire utilise $\mu = \cos\theta$ pour une meilleure uniformit\'{e} :
+
+\begin{equation}
+    \mu_k = 1 - \frac{2k}{N_\theta}, \quad k = 0, 1, \ldots, N_\theta
+\end{equation}
+
+avec $\theta_k = \arccos(\mu_k)$.
+
+Cette discr\'{e}tisation assure une subdivision uniforme en $\mu \in [-1, 1]$, \'{e}quivalente à une subdivision uniforme en angle solide.
+
+\subsubsection{Direction Azimutale}
+
+L'angle azimutal est subdivis\'{e} uniform\'{e}ment :
+
+\begin{equation}
+    \phi_m = \frac{2\pi m}{N_\phi}, \quad m = 0, 1, \ldots, N_\phi
+\end{equation}
+
+\subsection{Calculs G\'{e}om\'{e}triques}
+
+\subsubsection{Angle Solide \'{e}l\'{e}mentaire}
+
+Chaque patch couvre un angle solide :
+
+\begin{equation}
+    \Delta\Omega = \frac{4\pi}{N_\theta \times N_\phi} = \frac{4\pi}{2592} \approx 4.84 \times 10^{-3} \text{ sr}
+\end{equation}
+
+\subsubsection{Centre des Patches}
+
+Pour chaque patch $(k, m)$, les coordonn\'{e}es angulaires du centre sont :
+
+\begin{align}
+    \bar{\mu}_{k} &= \frac{\mu_k + \mu_{k+1}}{2} \\
+    \bar{\theta}_{k} &= \arccos(\bar{\mu}_{k}) \\
+    \bar{\phi}_{m} &= \frac{\phi_m + \phi_{m+1}}{2}
+\end{align}
+
+\subsubsection{Vecteur Normal}
+
+Le vecteur normal unitaire au centre du patch $(k,m)$ est :
+
+\begin{equation}
+    \vec{n}_{k,m} = \begin{pmatrix}
+        \sin\bar{\theta}_k \cos\bar{\phi}_m \\
+        \sin\bar{\theta}_k \sin\bar{\phi}_m \\
+        \cos\bar{\theta}_k
+    \end{pmatrix}
+\end{equation}
+
+\subsection{Fonction d'Indexation}
+
+L'algorithme d'indexation inverse permet de d\'{e}terminer le patch $(k, m)$ à partir de coordonn\'{e}es $(\theta, \phi)$ :
+
+\begin{align}
+    k &= \left\lfloor \frac{N_\theta}{2}(1 - \cos\theta) \right\rfloor \\
+    m &= \left\lfloor \frac{N_\phi \cdot \phi}{2\pi} \right\rfloor
+\end{align}
+
+avec des v\'{e}rifications de bornes pour assurer $k \in [0, N_\theta-1]$ et $m \in [0, N_\phi-1]$.
+
+\section{Algorithme de Scoring}
+
+\subsection{Principe de Fonctionnement}
+
+Le scoring est r\'{e}alis\'{e} dans \texttt{SteppingAction::UserSteppingAction()} à chaque pas de simulation.
+
+\subsection{Crit\`{e}res de Filtrage}
+
+Un pas est comptabilis\'{e} si et seulement si :
+\begin{enumerate}
+    \item Le volume logique du point pr\'{e}-step est valide
+    \item Le nom du volume est exactement \texttt{"ShellLV"}
+    \item La position a une norme non nulle ($r > 0$)
+\end{enumerate}
+
+\subsection{Algorithme D\'{e}taill\'{e}}
+
+Pour chaque pas valide :
+
+\begin{enumerate}
+    \item \textbf{R\'{e}cup\'{e}ration de la position} \\
+    Position du point pr\'{e}-step : $\vec{x} = (x, y, z)$ en coordonn\'{e}es cart\'{e}siennes
+    
+    \item \textbf{Conversion en coordonn\'{e}es sph\'{e}riques} \\
+    \begin{align}
+        r &= |\vec{x}| = \sqrt{x^2 + y^2 + z^2} \\
+        \theta &= \arccos\left(\frac{z}{r}\right) \in [0, \pi] \\
+        \phi &= \text{atan2}(y, x) + \pi \in [0, 2\pi]
+    \end{align}
+    
+    \item \textbf{D\'{e}termination du patch} \\
+    Appel de \texttt{IndexOf($\theta$, $\phi$, k, m)} pour obtenir les indices du patch
+    
+    \item \textbf{Accumulation du poids} \\
+    \begin{equation}
+        F_{k,m} \leftarrow F_{k,m} + w
+    \end{equation}
+    où $w$ est le poids de la particule (obtenu via \texttt{GetWeight()})
+\end{enumerate}
+
+\subsection{Interpr\'{e}tation Physique}
+
+Le poids accumul\'{e} $F_{k,m}$ repr\'{e}sente :
+
+\begin{itemize}
+    \item En mode \textbf{forward} : $w = 1$ pour chaque passage $\Rightarrow$ comptage direct
+    \item En mode \textbf{adjoint} : $w \neq 1$ $\Rightarrow$ contribution pond\'{e}r\'{e}e par l'importance
+\end{itemize}
+
+La grandeur calcul\'{e}e est homog\`{e}ne à une fluence surfacique (nombre de particules par unit\'{e} de surface).
+
+\section{Gestion des Runs et \'{e}v\'{e}nements}
+
+\subsection{RunAction}
+
+\subsubsection{Initialisation (BeginOfRunAction)}
+
+Au d\'{e}but du run :
+\begin{enumerate}
+    \item Cr\'{e}ation de la grille de patches avec les param\`{e}tres :
+    \begin{itemize}
+        \item $N_\theta = 36$, $N_\phi = 72$
+        \item $R = 2.5$ $\mu$m, $\delta = 0.2$ $\mu$m
+    \end{itemize}
+    \item Initialisation du tableau de fluence $F_{k,m} = 0$ pour tous les patches
+\end{enumerate}
+
+\subsubsection{Finalisation (EndOfRunAction)}
+
+À la fin du run :
+\begin{enumerate}
+    \item Cr\'{e}ation du fichier \texttt{fluence\_patch.csv}
+    \item \'{e}criture de l'en-tête : \texttt{k, m, theta\_bar\_deg, phi\_bar\_deg, fluence\_weight\_sum}
+    \item Pour chaque patch $(k, m)$ :
+    \begin{itemize}
+        \item Calcul des coordonn\'{e}es angulaires centrales $(\bar{\theta}_k, \bar{\phi}_m)$
+        \item Conversion en degr\'{e}s
+        \item \'{e}criture de la ligne : $k$, $m$, $\bar{\theta}_k$, $\bar{\phi}_m$, $F_{k,m}$
+    \end{itemize}
+    \item Fermeture du fichier
+\end{enumerate}
+
+\subsection{EventAction}
+
+Actuellement, \texttt{EventAction} est minimale :
+\begin{itemize}
+    \item \texttt{BeginOfEventAction} : vide (placeholder pour futurs accumulateurs)
+    \item \texttt{EndOfEventAction} : vide (placeholder pour futurs exports par \'{e}v\'{e}nement)
+\end{itemize}
+
+Cette structure permet d'ajouter facilement des analyses \'{e}v\'{e}nement par \'{e}v\'{e}nement si n\'{e}cessaire.
+
+\section{Format de Sortie}
+
+\subsection{Structure du Fichier CSV}
+
+Le fichier \texttt{fluence\_patch.csv} contient :
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lll}
+\toprule
+\textbf{Colonne} & \textbf{Type} & \textbf{Description} \\
+\midrule
+\texttt{k} & Entier & Indice polaire $[0, 35]$ \\
+\texttt{m} & Entier & Indice azimutal $[0, 71]$ \\
+\texttt{theta\_bar\_deg} & R\'{e}el & Angle polaire central (degr\'{e}s) \\
+\texttt{phi\_bar\_deg} & R\'{e}el & Angle azimutal central (degr\'{e}s) \\
+\texttt{fluence\_weight\_sum} & R\'{e}el & Fluence accumul\'{e}e (sans dimension) \\
+\bottomrule
+\end{tabular}
+\caption{Structure du fichier de sortie}
+\end{table}
+
+\subsection{Exemple de Donn\'{e}es}
+
+\begin{lstlisting}
+k,m,theta_bar_deg,phi_bar_deg,fluence_weight_sum
+0,0,2.865,2.500,1543.234
+0,1,2.865,7.500,1521.789
+...
+35,71,177.135,357.500,892.456
+\end{lstlisting}
+
+\subsection{Post-Traitement}
+
+Les donn\'{e}es peuvent être exploit\'{e}es pour :
+\begin{itemize}
+    \item Visualisation 2D : carte de fluence en projection sph\'{e}rique
+    \item Visualisation 3D : repr\'{e}sentation sur une sph\`{e}re
+    \item Analyse statistique : distributions angulaires, sym\'{e}tries
+    \item Comparaison avec des calculs analytiques ou d'autres codes
+\end{itemize}
+
+\section{Macro de Visualisation}
+
+\subsection{Configuration Graphique}
+
+Le fichier \texttt{run.mac} configure la visualisation OpenGL :
+
+\begin{lstlisting}[language=bash]
+/vis/open OGL 1200x800-0+0
+/vis/viewer/set/autoRefresh true
+/vis/scene/create
+/vis/scene/add/volume
+/vis/sceneHandler/attach
+/vis/viewer/set/style surface
+\end{lstlisting}
+
+\subsection{Couleurs et Visibilit\'{e}}
+
+Chaque volume dispose d'une couleur sp\'{e}cifique (RGBA) :
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Volume} & \textbf{R} & \textbf{G} & \textbf{B} & \textbf{Alpha} \\
+\midrule
+\texttt{WaterCylLV} & 0.6 & 0.85 & 1.0 & 0.2 (bleu clair transparent) \\
+\texttt{ShellLV} & 0.8 & 0.2 & 0.2 & 0.3 (rouge transparent) \\
+\texttt{MicroSphereLV} & 0.2 & 0.4 & 0.8 & 0.6 (bleu fonc\'{e}) \\
+\texttt{FrontCounterLV} & 0.0 & 0.8 & 0.0 & 0.6 (vert) \\
+\texttt{PreWaterCounterLV} & 0.8 & 0.5 & 0.0 & 0.6 (orange) \\
+\bottomrule
+\end{tabular}
+\caption{Sch\'{e}ma de couleurs pour la visualisation}
+\end{table}
+
+\subsection{Ex\'{e}cution}
+
+Le macro lance la simulation avec :
+\begin{lstlisting}[language=bash]
+/run/initialize
+/tracking/verbose 0
+/run/verbose 1
+/run/beamOn 10000
+\end{lstlisting}
+
+Soit 10\,000 \'{e}v\'{e}nements primaires (photons gamma).
+
+\section{Support du Multithreading}
+
+\subsection{Architecture MT-Safe}
+
+Le projet supporte le mode multithreading de Geant4 grâce à :
+
+\begin{itemize}
+    \item \texttt{ActionInitialization::BuildForMaster()} : cr\'{e}ation d'un \texttt{RunAction} pour le thread maître
+    \item \texttt{ActionInitialization::Build()} : cr\'{e}ation des actions pour les threads de travail
+    \item Utilisation de \texttt{G4RunManagerFactory} avec type \texttt{Default} (d\'{e}tection automatique)
+\end{itemize}
+
+\subsection{Gestion des Donn\'{e}es}
+
+Chaque thread poss\`{e}de :
+\begin{itemize}
+    \item Son propre \texttt{RunAction} avec sa grille de patches
+    \item Son propre tableau de fluence $F_{k,m}$
+\end{itemize}
+
+À la fin du run, Geant4 fusionne automatiquement les donn\'{e}es des diff\'{e}rents threads.
+
+\section{Points d'Attention et Limitations}
+
+\subsection{Coh\'{e}rence des Unit\'{e}s}
+
+Une attention particuli\`{e}re doit être port\'{e}e à la coh\'{e}rence des unit\'{e}s :
+
+\begin{itemize}
+    \item \textbf{Geant4} utilise par d\'{e}faut le mm comme unit\'{e} de longueur
+    \item \textbf{DetectorConstruction} : utilise explicitement cm, mm, $\mu$m via \texttt{G4SystemOfUnits}
+    \item \textbf{PatchGrid} : param\`{e}tres en mm (commentaire : 2.5 $\mu$m = $2.5 \times 10^{-3}$ mm)
+    \item \textbf{RunAction} : utilise $\mu$m via \texttt{G4SystemOfUnits}
+\end{itemize}
+
+\subsection{Erreur Potentielle dans CsvWriter}
+
+Le fichier \texttt{CsvWriter.cc} inclut :
+\begin{lstlisting}[language=C++]
+#include "CsvWriter.hh"
+\end{lstlisting}
+
+alors que le header est nomm\'{e} \texttt{CsvWritter.hh} (avec deux 't'). Cela provoquera une erreur de compilation. Il faut harmoniser l'orthographe.
+
+\subsection{Limitation du Scoring}
+
+Le scoring actuel ne comptabilise que les pas dans la coquille. Pour une analyse compl\`{e}te, il pourrait être int\'{e}ressant de :
+\begin{itemize}
+    \item Scorer \'{e}galement dans la microsph\`{e}re centrale
+    \item Distinguer les photons primaires des secondaires
+    \item Enregistrer l'\'{e}nergie d\'{e}pos\'{e}e en plus de la fluence
+    \item Utiliser les plans de comptage pour valider le faisceau
+\end{itemize}
+
+\subsection{Absence de Physique Explicite}
+
+Le code ne montre pas la liste de physique utilis\'{e}e. Par d\'{e}faut, Geant4 utilise une liste minimale, ce qui peut être insuffisant pour des photons de 20 keV. Il serait recommand\'{e} d'utiliser :
+\begin{itemize}
+    \item \texttt{G4EmStandardPhysics\_option4} pour une physique EM pr\'{e}cise
+    \item Ou \texttt{G4EmLivermorePhysics} pour les basses \'{e}nergies
+\end{itemize}
+
+\section{Applications Potentielles}
+
+\subsection{Radiobiologie}
+
+La simulation peut contribuer à :
+\begin{itemize}
+    \item Estimer la dose à l'\'{e}chelle cellulaire
+    \item Comprendre l'h\'{e}t\'{e}rog\'{e}n\'{e}it\'{e} de l'irradiation dans les micro-volumes
+    \item Optimiser les protocoles de radioth\'{e}rapie
+\end{itemize}
+
+\subsection{Validation de Codes}
+
+Le cas test (g\'{e}om\'{e}trie simple, source bien d\'{e}finie) est adapt\'{e} pour :
+\begin{itemize}
+    \item Benchmarking de codes Monte Carlo
+    \item Validation de m\'{e}thodes d\'{e}terministes
+    \item \'{e}tudes de convergence et d'incertitudes
+\end{itemize}
+
+\subsection{Extension vers l'Adjoint}
+
+Le nom du projet (\texttt{MiniAdjoint}) et la gestion des poids sugg\`{e}rent une extension future vers le calcul adjoint, permettant :
+\begin{itemize}
+    \item L'optimisation de probl\`{e}mes de d\'{e}tection ou de protection
+    \item La r\'{e}duction de variance pour des g\'{e}om\'{e}tries complexes
+    \item L'analyse de sensibilit\'{e} aux param\`{e}tres
+\end{itemize}
+
+\section{Recommandations}
+
+\subsection{Corrections Imm\'{e}diates}
+
+\begin{enumerate}
+    \item Corriger l'incoh\'{e}rence \texttt{CsvWriter.hh} vs \texttt{CsvWritter.hh}
+    \item Ajouter une liste de physique explicite dans \texttt{main.cc} ou \texttt{ActionInitialization}
+    \item Documenter les unit\'{e}s dans les commentaires de code
+\end{enumerate}
+
+\subsection{Am\'{e}liorations Sugg\'{e}r\'{e}es}
+
+\begin{enumerate}
+    \item Ajouter un fichier de configuration (JSON, XML, ou simple texte) pour :
+    \begin{itemize}
+        \item Les param\`{e}tres g\'{e}om\'{e}triques
+        \item Les param\`{e}tres de la source
+        \item La r\'{e}solution de la grille de patches
+    \end{itemize}
+    
+    \item Impl\'{e}menter des histogrammes G4Analysis pour :
+    \begin{itemize}
+        \item Distribution \'{e}nerg\'{e}tique
+        \item Profils de fluence
+        \item Comptage dans les plans de d\'{e}tection
+    \end{itemize}
+    
+    \item Ajouter des tests unitaires pour :
+    \begin{itemize}
+        \item La fonction \texttt{IndexOf}
+        \item La conversion de coordonn\'{e}es
+        \item L'export CSV
+    \end{itemize}
+    
+    \item Documenter le code avec Doxygen
+\end{enumerate}
+
+\subsection{Extensions Possibles}
+
+\begin{enumerate}
+    \item \textbf{Sources multiples} : permettre diff\'{e}rents types de sources (ponctuelle, surface, volume)
+    \item \textbf{G\'{e}om\'{e}tries param\'{e}triques} : rendre les dimensions modifiables via interface
+    \item \textbf{Scoring avanc\'{e}} : dose, spectre \'{e}nerg\'{e}tique, LET, etc.
+    \item \textbf{Mode adjoint} : impl\'{e}menter le calcul adjoint avec sources inverses
+    \item \textbf{Parall\'{e}lisation optimis\'{e}e} : exploiter pleinement le mode MT
+\end{enumerate}
+
+\section{Conclusion}
+
+Ce projet constitue une base solide pour des simulations de microdosim\'{e}trie avec Geant4. L'architecture modulaire, la discr\'{e}tisation sph\'{e}rique \'{e}l\'{e}gante et le syst\`{e}me de scoring flexible permettent une adaptation ais\'{e}e à diff\'{e}rents cas d'\'{e}tude.
+
+Les points principaux à retenir sont :
+
+\begin{itemize}
+    \item \textbf{G\'{e}om\'{e}trie} : microsph\`{e}re de 2.5 $\mu$m dans un cylindre d'eau
+    \item \textbf{Source} : photons gamma de 20 keV, faisceau conique 10°
+    \item \textbf{Scoring} : fluence sur 2592 patches sph\'{e}riques
+    \item \textbf{Sortie} : fichier CSV exploitable pour post-traitement
+    \item \textbf{Robustesse} : support MT, architecture standard Geant4
+\end{itemize}
+
+Avec les corrections mineures sugg\'{e}r\'{e}es et l'ajout d'une liste de physique appropri\'{e}e, ce code est prêt pour des \'{e}tudes quantitatives en microdosim\'{e}trie.
+
+\end{document}

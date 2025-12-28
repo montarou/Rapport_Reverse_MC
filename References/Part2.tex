@@ -1,0 +1,211 @@
+
+
+\noindent \textbf{2.2.4. Biais suppl\'{e}mentaire des sections efficaces diff\'{e}rentielles}
+
+\noindent \textbf{}
+
+\noindent Un biais des sections efficaces diff\'{e}rentielles adjointes peut \^{e}tre appliqu\'{e} pour diff\'{e}rentes raisons, par exemple pour augmenter l'occurrence d'un processus sp\'{e}cifique, pour utiliser une approximation analytique simple de la section efficace diff\'{e}rentielle d'une r\'{e}action inverse afin d'obtenir un \'{e}chantillonnage rapide des particules secondaires, ou pour limiter la variance du suivi $MC$ inverse.
+
+\noindent Chacun de ces biais doit \^{e}tre corrig\'{e} apr\`{e}s l'occurrence d'une r\'{e}action inverse en multipliant le poids du secondaire par le facteur 
+\begin{equation} \label{GrindEQ__13_} 
+W_{dcs} ={\frac{\partial ^{2} \sigma \left(E\right)}{\partial E'\partial \Omega } \mathord{\left/ {\vphantom {\frac{\partial ^{2} \sigma \left(E\right)}{\partial E'\partial \Omega }  \frac{\partial ^{2} \sigma _{bias} \left(E\right)}{\partial E'\partial \Omega } }} \right. \kern-\nulldelimiterspace} \frac{\partial ^{2} \sigma _{bias} \left(E\right)}{\partial E'\partial \Omega } }  
+\end{equation} 
+
+repr\'{e}sentant le rapport entre la section efficace diff\'{e}rentielle correcte ${\partial ^{2} \sigma \left(E\right)\mathord{\left/ {\vphantom {\partial ^{2} \sigma \left(E\right) \partial E'\partial \Omega }} \right. \kern-\nulldelimiterspace} \partial E'\partial \Omega } $ et la section efficace diff\'{e}rentielle biais\'{e}e${\partial ^{2} \sigma _{bias} \left(E\right)\mathord{\left/ {\vphantom {\partial ^{2} \sigma _{bias} \left(E\right) \partial E'\partial \Omega }} \right. \kern-\nulldelimiterspace} \partial E'\partial \Omega } $.
+
+\noindent Comme mentionn\'{e} dans la section 2.2.2, les particules adjointes primaires sont g\'{e}n\'{e}r\'{e}es avec un spectre $I\left(E\right)$ diff\'{e}rent d'un spectre plat afin de r\'{e}duire la variance du suivi $MC$inverse.
+
+\noindent Pour la m\^{e}me raison, les sections efficaces diff\'{e}rentielles adjointes sont multipli\'{e}es par un facteur ${I\left(E'\right)\mathord{\left/ {\vphantom {I\left(E'\right) I\left(E\right)}} \right. \kern-\nulldelimiterspace} I\left(E\right)} $, $E$et $E'$ \'{e}tant respectivement les \'{e}nergies du projectile adjoint et du produit. Ce biais suppl\'{e}mentaire implique le facteur de correction de pond\'{e}ration suivant :
+\begin{equation} \label{GrindEQ__14_} 
+W_{bias} =\frac{I\left(E\right)}{I\left(E'\right)} ={E'\mathord{\left/ {\vphantom {E' E}} \right. \kern-\nulldelimiterspace} E}  
+\end{equation} 
+au produit d'une r\'{e}action inverse
+
+
+\noindent \textbf{2.5. Normalisation par rapport \`{a} la source externe et pond\'{e}ration finale }
+
+\noindent La normalisation par rapport au flux externe s'effectue en multipliant le poids des particules adjointes atteignant la surface de la source externe par leur flux directionnel correspondant. 
+
+\noindent Ainsi, en consid\'{e}rant tous les facteurs de normalisation et de pond\'{e}ration, le poids des traces inverses atteignant la surface externe s'\'{e}crit~: 
+\begin{equation} \label{GrindEQ__15_} 
+\begin{array}{l} {W=dE_{1} d\Omega _{1} \cos \theta _{d} dS_{d} \int _{0}^{x_{1} }\Sigma _{j,t}^{} \left(E_{1} ,x\right)N_{A}  } \\ {\times \frac{\partial ^{2} \sigma \left(E_{0} \right)}{\partial E_{1} \partial \Omega } dxdE{}_{0} d\Omega _{0} \int _{0}^{x_{0} }\Sigma _{i,t}^{} \left(E_{0} ,x\right)f\left(E_{0} ,\Omega _{0} \right) } \end{array} 
+\end{equation} 
+La seule diff\'{e}rence entre ce poids et le poids direct dans l'\'{e}quation \eqref{GrindEQ__3_} provient des facteurs $\cos \theta _{d} dS_{d} $ et $\cos \theta _{s} dS_{s} $. 
+
+\noindent Ils repr\'{e}sentent l'aire de la section des tubes de flux, avec la trace en gras (Fig. 1), respectivement sur la surface de d\'{e}tection et sur la surface externe. 
+
+\noindent L'aire d'un tube de flux \'{e}tant conserv\'{e}e le long d'une trace, $\cos \theta _{d} dS_{d} $ et $\cos \theta _{s} dS_{s} $ sont identiques et enfin, les pond\'{e}rations dans les \'{e}quations \eqref{GrindEQ__3_} et \eqref{GrindEQ__15_} sont \'{e}gales.
+
+\noindent L'\'{e}chantillonnage Monte Carlo d'un nombre suffisamment important de traces inverses \'{e}quivaut \`{a} l'int\'{e}gration de la pond\'{e}ration $W$ sur toutes les variables ind\'{e}pendantes $\left(E_{1} ,\Omega _{1} ,S_{d} ,x_{1} ,E{}_{0} ,\cdots \right)$  additionn\'{e}es sur tous les types de r\'{e}actions inverses, \'{e}l\'{e}ments atomiques, primaires adjointes et secondaires adjointes.
+
+\noindent Cette int\'{e}gration prend \'{e}galement en compte les cas o\`{u} plusieurs r\'{e}actions se produisent et o\`{u} aucune r\'{e}action ne se produit, et seules les traces atteignant la source externe sont prises en compte.
+
+\noindent On obtient ainsi la m\^{e}me r\'{e}ponse que dans le cas direct.
+
+\noindent 
+
+\noindent \textbf{2.2.6. Correction de pond\'{e}ration pour le gain d'\'{e}nergie continu }
+
+\noindent Dans les m\'{e}thodes $MC$ directe et inverses d\'{e}crits ci-dessus, nous n'avons pas pris en compte la perte continue d'\'{e}nergie des particules charg\'{e}es. 
+
+\noindent Cette variation continue d'\'{e}nergie est trait\'{e}e dans le cas inverse par un gain continu d'\'{e}nergie sur une \'{e}tape de suivi. 
+
+\noindent Cela implique qu'une correction de pond\'{e}ration suppl\'{e}mentaire est n\'{e}cessaire. 
+
+\noindent En effet, dans l'int\'{e}gration $MC$ inverse, le poids de l'\'{e}quation \eqref{GrindEQ__15_} est int\'{e}gr\'{e} sur l'\'{e}nergie des particules adjointes imm\'{e}diatement apr\`{e}s leur production, soit sur la source de d\'{e}tection, soit par une r\'{e}action inverse, pour correspondre au cas direct, il doit \^{e}tre int\'{e}gr\'{e} sur leur \'{e}nergie juste avant une r\'{e}action inverse, correspondant au moment o\`{u} elles sont produites dans le cas direct.
+
+\noindent Lorsqu'aucun gain continu d'\'{e}nergie n'est pris en compte, l'\'{e}nergie est maintenue constante sur une \'{e}tape et les int\'{e}grations $MC$ directe et inverse sont alors \'{e}quivalentes, comme nous l'avons vu pr\'{e}c\'{e}demment. 
+
+\noindent Cependant, lorsque le gain continu d'\'{e}nergie est pris en compte, une contraction ou une dilatation de la distribution d'\'{e}nergie se produit et dE diminue ou augmente sur une \'{e}tape. 
+
+\noindent Pour int\'{e}grer le poids sur l'\'{e}nergie de la particule adjointe \`{a} la fin des \'{e}tapes plut\^{o}t qu'au d\'{e}but, les diff\'{e}rents $dE$de l'\'{e}quation \eqref{GrindEQ__15_} doivent \^{e}tre remplac\'{e}s par leurs valeurs $dE'$ \`{a} la fin des \'{e}tapes.  Ceci est r\'{e}alis\'{e} en corrigeant le poids des particules adjointes apr\`{e}s chaque \'{e}tape par le facteur
+\begin{equation} \label{GrindEQ__16_} 
+W_{dE} =\frac{dE'}{dE} =\frac{{dE'\mathord{\left/ {\vphantom {dE' dx}} \right. \kern-\nulldelimiterspace} dx} }{{dE\mathord{\left/ {\vphantom {dE dx}} \right. \kern-\nulldelimiterspace} dx} }  
+\end{equation} 
+repr\'{e}sentant le rapport entre le pouvoir d'arr\^{e}t des particules adjointes apr\`{e}s et avant une \'{e}tape de suivi.
+
+\noindent 
+
+\noindent \textbf{3. Impl\'{e}mentation de la m\'{e}thode MC inverse dans Geant4 }
+
+\noindent Nous avons impl\'{e}ment\'{e} la m\'{e}thode $MC$ inverse dans Geant4 pour la physique \'{e}lectromagn\'{e}tique des \'{e}lectrons, des protons et des ions.
+
+\noindent 
+
+\noindent \textbf{3.1. Conception principale}
+
+\noindent La m\'{e}thode de $MC$ inverse que nous avons impl\'{e}ment\'{e}e dans Geant4 est illustr\'{e}e \`{a} la Figure 2. 
+
+\noindent Une simulation de $MC$ inverse dans Geant4 consiste en une succession de chemin inverses (noir) et directes (gris) partant dans des directions oppos\'{e}es d'une surface contenant la partie sensible du d\'{e}tecteur. Cette surface, repr\'{e}sent\'{e}e par le petit cercle sur la Figure 2, est appel\'{e}e source adjointe. 
+
+\noindent Pendant la poursuite inverse, le poids d'une particule secondaire sur la surface adjointe, r\'{e}sultant de l'interaction avec la g\'{e}om\'{e}trie d'une particule partant de la sph\`{e}re externe, est calcul\'{e} en appliquant la m\'{e}thode $RMC$ d\'{e}crite ci-dessus. 
+
+\noindent En phase directe, un \'{e}v\'{e}nement de poursuite directe Geant4 est utilis\'{e} pour calculer le signal induit par la particule entrant dans la partie sensible de la g\'{e}om\'{e}trie depuis la source adjointe. 
+
+\noindent Plus pr\'{e}cis\'{e}ment, les particules adjointes correspondant aux particules directes (particules adjointes $e^{-} $, $\gamma $, protons, etc.) sont g\'{e}n\'{e}r\'{e}es al\'{e}atoirement une par une sur la source adjointe avec un spectre biais\'{e} $I\left(E\right)=1/E$, et leur poids est fix\'{e} \`{a} la valeur donn\'{e}e dans l'\'{e}quation \eqref{GrindEQ__9_}.
+
+\noindent La source adjointe peut \^{e}tre d\'{e}finie par l'utilisateur soit sur la surface d'un volume sensible de la g\'{e}om\'{e}trie, soit sur une sph\`{e}re contenant des volumes sensibles. 
+
+\noindent La distribution uniforme des positions sur la surface adjointe et la distribution en cosinus de la direction par rapport \`{a} la surface primaire sont obtenues pour tout type de volume convexe par la technique du lancer de rayons. 
+
+\noindent La m\^{e}me technique est utilis\'{e}e pour calculer l'aire de la source adjointe $A{}_{d} $ dans l'\'{e}quation \eqref{GrindEQ__9_}. 
+
+\noindent Tous les types de particules primaires et secondaires rencontr\'{e}s dans la simulation directe sont consid\'{e}r\'{e}s comme des particules primaires adjointes afin de couvrir tous les types possibles de particules secondaires susceptibles d'arriver \`{a} la fronti\`{e}re de la partie sensible de la g\'{e}om\'{e}trie.
+
+\noindent Apr\`{e}s sa g\'{e}n\'{e}ration sur la surface de la source adjointe, la particule adjointe primaire est suivie vers l'arri\`{e}re dans la g\'{e}om\'{e}trie, en appliquant les processus de r\'{e}action inverse, et son poids est modifi\'{e} selon la formule expliqu\'{e}e aux sections 2.2.3 et 2.2.4. 
+
+\noindent Lors d'une r\'{e}action inverse, une particule adjointe peut \^{e}tre diffus\'{e}e ou transform\'{e}e en un autre type de particule adjointe. 
+
+\noindent Si, lors du suivi inverse, une particule adjointe atteint la surface externe sans d\'{e}passer une \'{e}nergie maximale d\'{e}finie par l'utilisateur (repr\'{e}sentant l'\'{e}nergie maximale de la source externe), son poids, sa position finale, son \'{e}nergie et sa direction sont enregistr\'{e}s, et une particule directe \'{e}quivalente \`{a} la particule adjointe primaire est g\'{e}n\'{e}r\'{e}e \`{a} la m\^{e}me position de d\'{e}part, avec la m\^{e}me \'{e}nergie mais de direction oppos\'{e}e, et est suivie vers l'avant dans la r\'{e}gion sensible de la g\'{e}om\'{e}trie. 
+
+\noindent Lors du suivi direct, les diff\'{e}rents signaux induits par la particule primaire directe et ses secondaires ult\'{e}rieures dans le volume sensible sont calcul\'{e}s. 
+
+\noindent Cette s\'{e}paration claire des phases de suivi inverse et direct a permis d'impl\'{e}menter la m\'{e}thode $RMC$ de telle sorte que seules quelques modifications sont n\'{e}cessaires \`{a} une application Geant4 existante pour l'adapter au mode de simulation inverse. 
+
+\noindent Les modifications ne sont n\'{e}cessaires que lors de la phase d'analyse, \`{a} la fin du suivi direct, o\`{u} les signaux calcul\'{e}s doivent \^{e}tre multipli\'{e}s par les pond\'{e}rations finales des traces inverses correspondantes, puis normalis\'{e}s selon diff\'{e}rents spectres et distributions angulaires d\'{e}finis par l'utilisateur repr\'{e}sentant la source externe.
+
+\noindent 
+
+\noindent \textbf{3.2. Processus physiques inverses}
+
+\noindent Les processus inverses impl\'{e}ment\'{e}s dans Geant4 sont l'ionisation inverse des \'{e}lectrons, des protons et des ions (gain continu d'\'{e}nergie et r\'{e}action inverse de d\'{e}phasage vers le projectile), le rayonnement de freinage inverse, la diffusion Compton inverse et l'effet photo\'{e}lectrique inverse. Ils ont \'{e}t\'{e} impl\'{e}ment\'{e}s sur la base des processus correspondants du package \'{e}lectromagn\'{e}tique standard G4 [10].
+
+\noindent 
+
+\noindent \textbf{3.2.1. R\'{e}actions inverses discr\`{e}tes }
+
+\noindent Les r\'{e}actions inverses sont trait\'{e}es en consid\'{e}rant le concept de sections efficaces diff\'{e}rentielles adjointes d\'{e}crit \`{a} la section 2.2.1. 
+
+\noindent Pour chaque processus, deux r\'{e}actions diff\'{e}rentes sont consid\'{e}r\'{e}es~: la r\'{e}action projectile diffus\'{e}-projectile et la r\'{e}action produit-projectile.
+
+\noindent Les sections efficaces diff\'{e}rentielles n'\'{e}tant pas directement disponibles dans Geant4, elles ont \'{e}t\'{e} impl\'{e}ment\'{e}es pour chaque processus sous la forme d'une formule analytique lorsqu'elle \'{e}tait disponible, ou d'une d\'{e}rivation num\'{e}rique de la section efficace directe fournie dans Geant4 sur l'\'{e}nergie du produit de la r\'{e}action. 
+
+\noindent 
+
+\noindent Les sections efficaces adjointes sont obtenues par l'int\'{e}gration num\'{e}rique des sections efficaces diff\'{e}rentielles sur l'\'{e}nergie du projectile primaire direct, 
+\begin{equation} \label{GrindEQ__17_} 
+\sigma ^{+} \left(E\right)=\int _{E_{\min } }^{E_{\max } }\frac{d\sigma }{dE} \left(E'\to E\right)\frac{E}{E'} dE'  
+\end{equation} 
+avec le facteur de polarisation suppl\'{e}mentaire $\sigma ^{+} \left(E\right)=\int _{E_{\min } }^{E_{\max } }\frac{d\sigma }{dE} \left(E'\to E\right)\frac{E}{E'} dE' $ expliqu\'{e} \`{a} la section 2.2.4. 
+
+\noindent Les limites d'int\'{e}gration $E_{\min } $ et $E_{\max } $ repr\'{e}sentent respectivement l'\'{e}nergie minimale et maximale du projectile direct, fonction de l'\'{e}nergie $E$ du projectile adjoint, \'{e}quivalente au produit direct de la r\'{e}action. 
+
+\noindent La section efficace macroscopique adjointe totale $\Sigma _{i,t}^{+} \left(E\right)$ pour un type sp\'{e}cifique de particule $i$ et un mat\'{e}riau donn\'{e} est obtenue en additionnant toutes les sections efficaces microscopiques adjointes sur tous les types de r\'{e}actions inverses et sur tous les \'{e}l\'{e}ments du mat\'{e}riau, pond\'{e}r\'{e}es par les densit\'{e}s atomiques des \'{e}l\'{e}ments. 
+
+\noindent La section efficace adjointe totale $\Sigma _{i,t}^{+} \left(E\right)$ et les sections efficaces directes $\Sigma _{i,t}^{} \left(E\right)$ sont calcul\'{e}es et tabul\'{e}es en fonction de l'\'{e}nergie, pour tous les types de particules et tous les mat\'{e}riaux, lors de la phase initiale de la simulation. 
+
+\noindent Ces tables sont ensuite utilis\'{e}es pour mettre \`{a} l'\'{e}chelle les sections efficaces adjointes de toutes les r\'{e}actions inverses par le facteur ${\Sigma _{i,t}^{} \left(E\right)\mathord{\left/ {\vphantom {\Sigma _{i,t}^{} \left(E\right) \Sigma _{i,t}^{+} \left(E\right)}} \right. \kern-\nulldelimiterspace} \Sigma _{i,t}^{+} \left(E\right)} $. La raison de cette mise \`{a} l'\'{e}chelle est expliqu\'{e}e \`{a} la section 2.2.3.
+
+\noindent 
+
+\noindent L'\'{e}nergie $E_{1} $ de la particule adjointe secondaire dans une r\'{e}action inverse est \'{e}chantillonn\'{e}e \`{a} partir de la fonction 
+\begin{equation} \label{GrindEQ__18_} 
+P\left(E'\to E\right)_{E'<E_{1} } =\int _{E_{\min } }^{1}\frac{d\sigma }{dE'} {\left(E'\to E\right)\frac{E}{E'} dE'\mathord{\left/ {\vphantom {\left(E'\to E\right)\frac{E}{E'} dE' \sigma ^{+} }} \right. \kern-\nulldelimiterspace} \sigma ^{+} }  \left(E\right) 
+\end{equation} 
+repr\'{e}sentant la probabilit\'{e} d'obtenir une particule adjointe secondaire d'\'{e}nergie $E'<E_{1} $. 
+
+\noindent Les sections efficaces adjointes et les fonctions de probabilit\'{e} sont int\'{e}gr\'{e}es num\'{e}riquement et tabul\'{e}es en fonction de l'\'{e}nergie sous forme de vecteurs et de matrices. 
+
+\noindent Une fois l'\'{e}nergie de la particule secondaire d'une r\'{e}action inverse obtenue, sa direction par rapport au projectile adjoint est \'{e}chantillonn\'{e}e comme la direction des produits de la r\'{e}action directe par rapport au projectile avant. 
+
+\noindent Le poids de la particule adjointe secondaire est fix\'{e} \`{a} celui des particules adjointes primaires multipli\'{e} par le facteur ${E_{1} \Sigma _{i,t}^{+} \left(E\right)\mathord{\left/ {\vphantom {E_{1} \Sigma _{i,t}^{+} \left(E\right) E\Sigma _{i,t}^{} \left(E\right)}} \right. \kern-\nulldelimiterspace} E\Sigma _{i,t}^{} \left(E\right)} $, $E$ et $E_{1} $ \'{e}tant respectivement l'\'{e}nergie du projectile adjoint et de la particule secondaire. Les raisons de ces corrections sont expliqu\'{e}es aux sections 2.2.3 et 2.2.4.
+
+\noindent 
+
+\noindent \textbf{3.2.2. Effet photo\'{e}lectrique }
+
+\noindent Compar\'{e} aux autres processus \'{e}lectromagn\'{e}tiques inverses impl\'{e}ment\'{e}s dans Geant4, l'effet photo\'{e}lectrique inverse est trait\'{e} diff\'{e}remment, car l'\'{e}nergie des photo\'{e}lectrons prend des valeurs discr\`{e}tes. Dans le processus photo\'{e}lectrique standard de Geant4, la production de photo\'{e}lectrons est calcul\'{e}e pour un \'{e}l\'{e}ment sp\'{e}cifique selon la proc\'{e}dure suivante~: 
+
+\begin{enumerate}
+\item  \`{A} partir de la couche $K$de l'\'{e}l\'{e}ment, la premi\`{e}re couche dont l'\'{e}nergie de liaison $B$ est inf\'{e}rieure \`{a} l'\'{e}nergie du photon est s\'{e}lectionn\'{e}e. 
+
+\item  L'\'{e}nergie du photo\'{e}lectron est donn\'{e}e par $E_{e} =E_{\gamma } -B$.
+
+\item  La direction du photo\'{e}lectron \'{e}mis est tir\'{e}e de la distribution de Sauter-Gavrila pour la couche $K$ [11] et d\'{e}pend uniquement de l'\'{e}nergie du photo\'{e}lectron. 
+\end{enumerate}
+
+\noindent 
+
+\noindent En tenant compte de cela et de l'\'{e}quation \eqref{GrindEQ__17_}, nous obtenons la section efficace macroscopique adjointe de l'effet photo\'{e}lectrique inverse relatif \`{a} un \'{e}l\'{e}ment d'un mat\'{e}riau.
+\begin{equation} \label{GrindEQ__19_} 
+\Sigma _{el}^{+} \left(E\right)=n_{el} \sum _{i,E<B_{i-1} -B_{i} }\sigma _{el}  \left(E+B_{i} \right)\frac{E}{E+B_{i} }  
+\end{equation} 
+avec 
+
+\noindent $n_{el} $la densit\'{e} atomique de l'\'{e}l\'{e}ment, 
+
+\noindent $\sigma _{el} \left(E+B_{i} \right)$ la section efficace microscopique photo\'{e}lectrique directe, 
+
+\noindent $E$ l'\'{e}nergie de l'adjoint primaire $e_{}^{-} $ et $B_{i} $ l'\'{e}nergie de liaison de la $i$\`{e}me couche. 
+
+\noindent 
+
+\noindent La section efficace macroscopique adjointe $\Sigma _{}^{+} \left(E\right)$ pour l'effet photo\'{e}lectrique inverse relatif \`{a} un mat\'{e}riau est ensuite obtenue par la somme de $\Sigma _{el}^{+} \left(E\right)$ sur tous les \'{e}l\'{e}ments du mat\'{e}riau. 
+
+\noindent 
+
+\noindent Le gamma adjoint issu de l'effet photo\'{e}lectrique inverse d'un adjoint e interagissant avec un mat\'{e}riau donn\'{e} est g\'{e}n\'{e}r\'{e} comme suit~: 
+
+\noindent 
+
+\begin{enumerate}
+\item  Un \'{e}l\'{e}ment du mat\'{e}riau est s\'{e}lectionn\'{e} al\'{e}atoirement avec la probabilit\'{e} ${\Sigma _{el}^{+} \left(E\right)\mathord{\left/ {\vphantom {\Sigma _{el}^{+} \left(E\right) \Sigma _{}^{+} \left(E\right)}} \right. \kern-\nulldelimiterspace} \Sigma _{}^{+} \left(E\right)} $ 
+
+\item  Une couche de l'\'{e}l\'{e}ment s\'{e}lectionn\'{e} est s\'{e}lectionn\'{e}e al\'{e}atoirement avec une probabilit\'{e} 
+\end{enumerate}
+
+\noindent ${n_{el} \sigma _{el} \left(E+B_{i} \right)E\mathord{\left/ {\vphantom {n_{el} \sigma _{el} \left(E+B_{i} \right)E \Sigma _{el}^{+} \left(E\right)}} \right. \kern-\nulldelimiterspace} \Sigma _{el}^{+} \left(E\right)} \left(E+B_{i} \right)$\`{a} condition que la condition $E<B_{i-1} -B_{i} $soit remplie.
+
+\begin{enumerate}
+\item  La direction du gamma adjoint \'{e}mis par rapport au projectile adjoint e est s\'{e}lectionn\'{e}e comme dans le cas direct de la distribution de Sauter-Gavrila [11]. 
+
+\item  Les pond\'{e}rations du secondaire adjoint sont d\'{e}finies selon la m\^{e}me proc\'{e}dure que celle utilis\'{e}e pour d'autres processus discrets inverses.
+\end{enumerate}
+
+\noindent 
+
+\noindent 
+
+
+\end{document}
+

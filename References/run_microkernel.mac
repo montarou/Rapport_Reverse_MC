@@ -1,0 +1,19 @@
+#/control/verbose 1
+#/tracking/verbose 0
+
+# profondeur d (nm) et nb d'interactions forcées
+/kernel/setDepth 10 nm
+/kernel/setNHist 100000
+
+# physique et cuts locaux
+/run/initialize
+/physics_engine/SetCutsRegion aroundInterface 1 nm   # exemple de commande custom
+
+# source photon 30 keV traversant la lame
+/gun/particle gamma
+/gun/energy 30 keV
+/gun/direction 0 0 1
+/run/beamOn 100000  # sera “forcé” en interactions uniques
+
+# écriture du noyau (E,µ) normalisé par interaction
+/io/kernel/save kernel.h5

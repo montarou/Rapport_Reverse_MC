@@ -1,0 +1,221 @@
+
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath, amssymb}
+\usepackage{siunitx}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\geometry{margin=2.5cm}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  citecolor=blue!50!black,
+  urlcolor=blue!60!black
+}
+
+\title{Chaîne \textit{reverse computing} (adjoint + micro-noyau) pour flux d'électrons entrants et microdosimétrie G4DNA}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section*{Résumé exécutif}
+Ce document décrit une méthode en deux modes pour estimer efficacement le flux d'électrons secondaires entrant dans une microsphère d'eau (Ø \SI{5}{\micro\meter}) placée dans un cylindre d'eau (rayon \SI{2.5}{\centi\meter}, épaisseur \SI{5}{\milli\meter}), irradié par des photons de \SI{20}{\kilo\electronvolt} émis depuis l'origine $(0,0,0)$ dans un cône de \SI{10}{\degree} autour de $+z$ après \SI{1}{\centi\meter} d'air. La région de la microsphère est modélisée avec \textbf{G4DNA}. L'approche factorise la physique $\gamma\to e^-$ près d'une interface (micro-noyau) et la géométrie réelle (importance photon adjoint), puis effectue une convolution locale pour construire une source \emph{surfacique} d'électrons utilisée ensuite pour un calcul G4DNA.
+
+\paragraph{Chaîne en 4 étapes.}
+\begin{itemize}
+  \item \textbf{Mode A (micro-noyau eau//eau)} : tabuler $P_{e\to \mathrm{in}}(d;E,\mu\mid E_\gamma)$, probabilité \emph{par interaction} qu'un électron, issu d'une interaction $\gamma$ à la profondeur $d$, traverse l'interface \emph{vers l'intérieur} avec l'énergie cinétique $E$ et le cosinus angulaire $\mu=\cos\theta$.
+  \item \textbf{Mode B-1 (scène réelle, adjoint)} : calculer l'importance photon $\phi_\gamma^\dagger(\mathbf r,E_\gamma)$ dans une coquille mince (\SI{200}{\nano\meter}) entourant la microsphère.
+  \item \textbf{Convolution locale} : pour chaque patch $i$ de la coquille, $f_i(E,\mu)=\phi_\gamma^\dagger(\mathbf r_i,E_\gamma)\,\mu_{\mathrm{tot}}(E_\gamma)\,P_{e\to \mathrm{in}}(d_i;E,\mu\mid E_\gamma)\,\Delta V_i$ ; construction d'une \textbf{source surfacique} (histogrammes $(E,\mu)$ + CDF) par patch.
+  \item \textbf{Mode B-2 (DNA)} : échantillonner $(\text{patch},E,\mu)$, positionner le vertex à $R-\varepsilon$ (vers l'intérieur), propager avec \textbf{G4DNA} et scorer la microdosimétrie.
+\end{itemize}
+
+\section{Géométrie de référence}
+Source $\gamma$ à $(0,0,0)$ émettant dans un cône de demi-angle \SI{10}{\degree} centré sur $+z$ ; \SI{1}{\centi\meter} d'air jusqu'à la face d'entrée du cylindre d'eau (\SI{10}{\milli\meter}). Cylindre d'eau : rayon \SI{2.5}{\centi\meter}, épaisseur \SI{5}{\milli\meter}. Microsphère d'eau (rayon \SI{2.5}{\micro\meter}) centrée sur $z=\SI{12}{\milli\meter}$ (soit \SI{2}{\milli\meter} sous la face d'entrée).
+
+\section{Mode A — Micro-noyau plan (eau//eau)}
+\subsection{Géométrie, physique et forçage}
+On considère deux demi-espaces eau//eau séparés par le plan $z=0$. On force une interaction $\gamma$ dans une \emph{lame} située à $z=-d$ (côté extérieur). Physique basse énergie (Livermore ou Penelope) avec dé-excitation (fluorescence, Auger, cascades) et \verb|DeexcitationIgnoreCut(true)|. Des \emph{cuts} nanométriques ne sont appliqués que près de l'interface.
+
+\subsection{Scoring et normalisation}
+À chaque franchissement \emph{vers l'intérieur} de la frontière ($u_z>0$, \verb|fGeomBoundary|) par un $e^-$, on binne $(E,\mu)$ dans un histogramme 2D et on accumule le poids $w$ éventuellement issu du biaisage. La densité cherchée, \emph{par interaction}, s'écrit
+\begin{equation}
+P_{e\to \mathrm{in}}(d;E,\mu)=\frac{1}{\sum_{j=1}^N w_j}\;\sum_{k\in \mathcal{C}(d)} w_k\;\delta_{E,\mu}\,,
+\end{equation}
+où $\sum_j w_j$ est la somme des poids des $N$ interactions forcées, et $\mathcal{C}(d)$ l'ensemble des franchissements électroniques observés pour la profondeur $d$.
+
+\subsection{Maillage recommandé}
+\begin{itemize}
+  \item Profondeur $d$ en nm : $0, 0.25, 0.5, 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 75, 100, 150, 200$.
+  \item Énergie $E$ (keV) : $[0,0.2]$ pas $0.01$, $[0.2,1]$ pas $0.05$, $[1,5]$ pas $0.25$, $[5,10]$ pas $0.5$.
+  \item Cosinus $\mu$ : 5 classes uniformes sur $[0,1]$.
+\end{itemize}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.95\linewidth]{Figures/schema_modeA_microkernel.png}
+  \caption{Mode A : interface plane, lame à $z=-d$ pour forcer l'interaction, scoring des $e^-$ traversants en $(E,\mu)$.}
+\end{figure}
+
+\section{Mode B-1 — Importance photon adjoint dans la scène réelle}
+On entoure la microsphère d'une \textbf{coquille mince} (p.ex. \SI{200}{\nano\meter}) discrétisée en \emph{patchs} surfaciques alignés à la normale locale $\mathbf n_i$.
+
+\subsection{Adjoint photon}
+On lance des photons adjoints depuis la coquille \emph{vers} la source. On obtient pour chaque patch $i$ la mesure $\phi_\gamma^\dagger(\mathbf r_i,E_\gamma)$, proportionnelle à la probabilité qu'un photon réel issu de la source contribue à ce patch (en tenant compte de l'air, de la géométrie, etc.).
+
+\subsection{Alternative forward biaisée}
+À défaut d'adjoint, on estime la fluence photon locale $\Phi_\gamma$ (forward biaisé) et on approxime la densité locale d'interactions par $\Phi_\gamma(\mathbf r_i,E_\gamma)\,\mu_{\mathrm{tot}}(E_\gamma)$.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.95\linewidth]{Figures/schema_modeB1_adjoint.png}
+  \caption{Mode B-1 : importance photon adjoint $\phi_\gamma^\dagger$ dans la coquille entourant la microsphère.}
+\end{figure}
+
+\section{Convolution locale — Construction de la source surfacique d'électrons}
+Pour chaque patch $i$,
+\begin{equation}
+f_i(E,\mu)=\phi_\gamma^\dagger(\mathbf r_i,E_\gamma)\;\mu_{\mathrm{tot}}(E_\gamma)\;P_{e\to \mathrm{in}}(d_i;E,\mu\mid E_\gamma)\;\Delta V_i.
+\end{equation}
+On projette sur la surface (via $\Delta S_i$) et l'on construit, pour chaque patch, un histogramme $(E,\mu)$ et sa CDF pour l'échantillonnage. Les sorties sont rassemblées dans un fichier \texttt{boundary\_source.h5}.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.95\linewidth]{Figures/schema_convolution.png}
+  \caption{Convolution locale : combinaison du micro-noyau et de l'importance photon pour obtenir la source surfacique d'électrons.}
+\end{figure}
+
+\section{Mode B-2 — Injection surfacique et propagation G4DNA}
+\subsection{Échantillonnage et placement}
+On choisit d'abord un patch $i$ avec probabilité proportionnelle à $M_i=\iint f_i(E,\mu)\,dE\,d\mu$, puis on échantillonne $(E,\mu)$ via la CDF du patch (azimut uniforme). Le vertex est placé à $R-\varepsilon$ (\(\varepsilon\approx\SI{0.1}{\nano\meter}\)) sur la normale vers l'intérieur ; la direction fait un angle $\theta=\arccos\mu$ avec cette normale, orientée vers le centre.
+
+\subsection{Propagation G4DNA et scoring}
+Dans la \emph{région DNA} (microsphère), on active G4DNA (élastique, excitation, ionisation, attachement). On utilise des pas nanométriques et on score les observables microdosimétriques (dépôts voxelisés nm, $y$-distribution, clusters).
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.90\linewidth]{Figures/schema_modeB2_DNA.png}
+  \caption{Mode B-2 : tir \((\text{patch},E,\mu)\), vertex à \(R-\varepsilon\), propagation G4DNA dans la microsphère.}
+\end{figure}
+
+\section{Normalisation et extensions}
+Les grandeurs précédentes sont \emph{par photon émis}. Pour une source radioactive d'activité $A$ (Bq) et de raies $\{E_{\gamma,k}, I_k\}$, le débit d'électrons entrants vaut
+\begin{equation}
+\dot N_{e\to \mathrm{in}} = A\sum_k I_k \sum_i \iint f_i^{(k)}(E,\mu)\,dE\,d\mu.
+\end{equation}
+L'approche se généralise à un spectre \SIrange{5}{50}{\kilo\electronvolt} en balayant $E_\gamma$ dans le micro-noyau et l'importance.
+
+\section{Avantages et inconvénients vs. méthode directe}
+\paragraph{Avantages.}
+\begin{itemize}
+  \item \textbf{Efficacité statistique élevée} : on concentre l'effort sur la région utile (surface de la microsphère), évitant de gaspiller des histories.
+  \item \textbf{Réutilisabilité} : le micro-noyau se réutilise tant que matériau/physique ne changent pas ; l'importance adjoint se recalcule pour la géométrie/source.
+  \item \textbf{Contrôle physique} : bas-énergies, fluorescence/Auger, et interface traités proprement ; injection cohérente en $(E,\mu)$.
+\end{itemize}
+\paragraph{Inconvénients.}
+\begin{itemize}
+  \item \textbf{Complexité d'implémentation} : deux modes, fichiers HDF5, convolution, samplers.
+  \item \textbf{Validation nécessaire} : comparaison au forward direct, bilans d'énergie/poids, sensibilités (épaisseur coquille, discrétisations).
+  \item \textbf{Adjoint photon} : s'il est indisponible, l'approximation fluence$\times\mu_{\mathrm{tot}}$ est moins idéale (souvent acceptable à \SI{20}{\kilo\electronvolt}).
+\end{itemize}
+
+\section*{Conclusion}
+La chaîne \emph{reverse computing} (micro-noyau + adjoint) fournit une source surfacique d'électrons physiquement consistante pour injecter dans la microsphère et conduire des calculs G4DNA à coût statistique réduit, tout en restant fidèle à la géométrie et à la physique des bas énergies.
+
+
+\section{Formalisme mathématique}
+
+\subsection{Micro-noyau \texorpdfstring{$P_{e\to\mathrm{in}}(d;E,\mu\!\mid\!E_\gamma)$}{Pe->in(d;E,mu|Eg)} et estimateur pondéré}
+On note $d$ la profondeur (nm) de l'interaction $\gamma$ mesurée le long de la normale à l'interface, $E$ l'énergie cinétique de l'électron au \emph{franchissement} de l'interface, et $\mu=\cos\theta$ le cosinus de l'angle entre la direction de l'électron et la normale entrante (donc $\mu\in[0,1]$ pour un franchissement vers l'intérieur).
+
+Dans le \textbf{Mode A}, on force $N$ interactions dans une lame à profondeur $d$ avec des \emph{poids} $\{w_j\}_{j=1..N}$ issus du biaisage. Pour chaque interaction $j$, on observe un ensemble (éventuellement vide) de franchissements électroniques $\mathcal{C}_j(d)$ ; pour chaque franchissement $k\in\mathcal{C}_j(d)$, on enregistre $(E_{jk},\mu_{jk})$ et on lui associe le même poids $w_j$. L'\textbf{estimateur} de la densité (mesure) du micro-noyau est alors
+\begin{equation}
+\widehat{P}_{e\to\mathrm{in}}(d;E,\mu\!\mid\!E_\gamma)
+=\frac{1}{\sum_{j=1}^{N} w_j}\;
+\sum_{j=1}^{N} \;\sum_{k\in \mathcal{C}_j(d)} w_j\;\delta(E-E_{jk})\,\delta(\mu-\mu_{jk}).
+\label{eq:estimator}
+\end{equation}
+Dans une discrétisation en bacs $E\in [E_{a},E_{a+1})$, $\mu\in[\mu_{b},\mu_{b+1})$, l'estimateur du \emph{contenu} du bin $(a,b)$ vaut
+\begin{equation}
+\widehat{P}_{ab}(d\!\mid\!E_\gamma) \;=\;
+\frac{1}{\sum_{j} w_j}\;\sum_{j}\; w_j\;\sum_{k\in \mathcal{C}_j(d)} \mathbf{1}\!\left\{E_{jk}\in [E_a,E_{a+1}),\ \mu_{jk}\in [\mu_b,\mu_{b+1})\right\}.
+\end{equation}
+\paragraph{Normalisation par interaction.} En intégrant \eqref{eq:estimator} sur $(E,\mu)$ ou en sommant sur tous les bacs $(a,b)$, on obtient
+\begin{equation}
+\int_0^1\!\!\int_0^\infty \widehat{P}_{e\to\mathrm{in}}(d;E,\mu)\,dE\,d\mu
+=\sum_{a,b}\widehat{P}_{ab}(d)
+=\frac{1}{\sum_j w_j}\sum_{j} w_j\,|\mathcal{C}_j(d)|,
+\end{equation}
+c'est-à-dire l'\textbf{espérance du \emph{nombre} d'électrons entrants par interaction} à la profondeur $d$ (éventuellement $>1$ si plusieurs électrons franchissent). Si l'on désirait la \emph{probabilité d'au moins un franchissement}, on utiliserait l'estimateur $ \widehat{\Pi}(d)=\tfrac{1}{\sum_j w_j}\sum_j w_j\,\mathbf{1}\{|\mathcal{C}_j(d)|\ge 1\} $.
+
+\subsection{Importance photon adjoint \texorpdfstring{$\phi_\gamma^\dagger$}{phi^dagger} et densité d'interactions locales}
+Dans la coquille patchée $\{i\}$, on mesure (Mode B-1) une \textbf{importance photon} $\phi_\gamma^\dagger(\mathbf r_i,E_\gamma)$ \emph{par photon émis}. Pour convertir en \textbf{densité locale d'interactions} $\gamma$ dans le voxel (ou layer) associé au patch $i$, on multiplie par le coefficient total $\mu_{\mathrm{tot}}(E_\gamma)$ et par la mesure volumique $\Delta V_i$ :
+\begin{equation}
+\Lambda_i(E_\gamma) \;=\; \phi_\gamma^\dagger(\mathbf r_i,E_\gamma)\;\mu_{\mathrm{tot}}(E_\gamma)\;\Delta V_i
+\quad\text{[interactions par photon émis]}.
+\end{equation}
+En pratique, si on travaille directement en \textbf{surface} (patch surfacique), on utilisera la projection $\Delta S_i$ sur la surface et une épaisseur interne effective $d_i$ pour appeler le micro-noyau.
+
+\subsection{Convolution locale et source surfacique}
+La \textbf{densité surfacique} d'électrons entrants générée sur le patch $i$ (par photon émis) s'écrit alors
+\begin{equation}
+f_i(E,\mu\!\mid\!E_\gamma) \;=\; \phi_\gamma^\dagger(\mathbf r_i,E_\gamma)\;\mu_{\mathrm{tot}}(E_\gamma)\;P_{e\to\mathrm{in}}(d_i;E,\mu\!\mid\!E_\gamma)\;\Delta V_i.
+\label{eq:fi}
+\end{equation}
+Son \textbf{intégrale} $\displaystyle M_i(E_\gamma)=\iint f_i(E,\mu\!\mid\!E_\gamma)\,dE\,d\mu$ est la \emph{masse} (poids total) du patch $i$ par photon émis. Pour un spectre discret (radioactif) \mbox{$\{(E_{\gamma,k}, I_k)\}$}, on somme :
+\begin{equation}
+f_i(E,\mu) \;=\; \sum_{k} I_k\; \phi_\gamma^\dagger(\mathbf r_i,E_{\gamma,k})\;\mu_{\mathrm{tot}}(E_{\gamma,k})\;P_{e\to\mathrm{in}}(d_i;E,\mu\!\mid\!E_{\gamma,k})\;\Delta V_i.
+\label{eq:fi-discret}
+\end{equation}
+Pour un \textbf{spectre continu} $S(E_\gamma)$ (par photon émis, normalisé $\int S=1$), on intègre :
+\begin{equation}
+f_i(E,\mu) \;=\; \int S(E_\gamma)\;\phi_\gamma^\dagger(\mathbf r_i,E_\gamma)\;\mu_{\mathrm{tot}}(E_\gamma)\;P_{e\to\mathrm{in}}(d_i;E,\mu\!\mid\!E_\gamma)\;\Delta V_i\; dE_\gamma .
+\end{equation}
+
+\subsection{Définition formelle des CDF et procédure d'échantillonnage}
+Pour chaque patch $i$, on définit la \textbf{densité jointe} (discrète) sur les bacs $(a,b)$ :
+\begin{equation}
+p_i[a,b] \;=\; \frac{F_{i,ab}}{\sum_{a',b'}F_{i,a'b'}}\,,\qquad
+F_{i,ab} \;\approx\; \iint_{E\in[E_a,E_{a+1}),\,\mu\in[\mu_b,\mu_{b+1})}\! f_i(E,\mu)\,dE\,d\mu.
+\end{equation}
+Sa \textbf{CDF 2D} (ordre lexicographique, par ex. $a$ majeur, $b$ mineur) est
+\begin{equation}
+\mathrm{CDF}_i[a,b] \;=\; \sum_{a'< a}\sum_{b'} p_i[a',b'] \;+\; \sum_{b'\le b} p_i[a,b']\ .
+\end{equation}
+\paragraph{Échantillonnage \((E,\mu)\).} On tire $U\sim\mathcal{U}[0,1)$ ; on trouve l'unique $(a^*,b^*)$ tel que
+$\mathrm{CDF}_i[a^*,b^*-1] \le U < \mathrm{CDF}_i[a^*,b^*]$, puis on \emph{raffine} uniformément dans le bac :
+\begin{equation}
+E \leftarrow E_{a^*}+ (E_{a^*+1}-E_{a^*})\,U_1,\qquad
+\mu \leftarrow \mu_{b^*}+ (\mu_{b^*+1}-\mu_{b^*})\,U_2,\qquad U_1,U_2\sim\mathcal{U}[0,1).
+\end{equation}
+\paragraph{Choix du patch.} On tire $i$ selon $M_i=\sum_{a,b}F_{i,ab}$ : $ \mathbb{P}(i)= M_i/\sum_j M_j$.
+
+\subsection{Interpolation en \texorpdfstring{$E_\gamma$}{Eg} et en profondeur \texorpdfstring{$d$}{d}}
+Le micro-noyau et l'importance sont fournis sur des grilles $\{E_{\gamma,k}\}$ et $\{d_m\}$. Pour $E_\gamma$ \emph{intermédiaire}, on utilise une interpolation (souvent \emph{log-linéaire}) sur $k$ :
+\begin{equation}
+P_{e\to\mathrm{in}}(d;E,\mu\!\mid\!E_\gamma)\;\approx\;\mathrm{Interp}_{E_\gamma}\!\left( \{P_{e\to\mathrm{in}}(d;E,\mu\!\mid\!E_{\gamma,k})\}_k \right),
+\end{equation}
+et de même pour $\phi_\gamma^\dagger(\mathbf r_i,E_\gamma)$. En profondeur, pour $d\notin\{d_m\}$ :
+\begin{equation}
+P_{e\to\mathrm{in}}(d;E,\mu)\;\approx\;\mathrm{Interp}_{d}\!\left( \{P_{e\to\mathrm{in}}(d_m;E,\mu)\}_m \right),
+\end{equation}
+avec avantage fréquent d'interpoler en \(\log d\) pour les toutes petites profondeurs.
+
+\subsection{Passage au taux réel (source radioactive)}
+Toutes les quantités ci-dessus sont \emph{par photon émis}. Pour une source d'activité $A$ (Bq) et de raies $(E_{\gamma,k}, I_k)$, le \textbf{débit} d'électrons entrants est
+\begin{equation}
+\dot N_{e\to\mathrm{in}} \;=\; A \sum_{k} I_k\;\sum_i \sum_{a,b} F^{(k)}_{i,ab}\,.
+\end{equation}
+Des observables conditionnelles (énergie moyenne, distributions angulaires) s'obtiennent par moyennes pondérées avec $F^{(k)}_{i,ab}$.
+
+
+\end{document}
+

@@ -1,0 +1,209 @@
+
+
+\noindent \textbf{3.3. Gain continu d'\'{e}nergie}
+
+\noindent Lors du suivi d'une particule charg\'{e}e en sens inverse sur un pas, un gain continu d'\'{e}nergie doit \^{e}tre calcul\'{e} plut\^{o}t que la perte continue calcul\'{e}e lors d'une simulation en sens inverse.
+
+\noindent La perte continue d'\'{e}nergie est calcul\'{e}e dans Geant4 sous la forme d'une perte d'\'{e}nergie moyenne et d'un terme de fluctuation suppl\'{e}mentaire.
+
+\noindent Pour un pas court, la perte d'\'{e}nergie moyenne $dE$ sur un pas de longueur $dx$ d'un type de particule donn\'{e}, dans un mat\'{e}riau donn\'{e}, est calcul\'{e}e par la formule suivante :
+\begin{equation} \label{GrindEQ__20_} 
+dE=dxS_{pow} \left(E\right) 
+\end{equation} 
+o\`{u} $S_{pow} \left(E\right)={dE\mathord{\left/ {\vphantom {dE dx}} \right. \kern-\nulldelimiterspace} dx} $ est le pouvoir d'arr\^{e}t de la particule donn\'{e}e dans le mat\'{e}riau donn\'{e}.
+
+\noindent Pour un grand pas, cette approximation n'est plus valable et la perte d'\'{e}nergie moyenne est donn\'{e}e par
+\begin{equation} \label{GrindEQ__21_} 
+dE=E-F_{R\to E} \left(F_{E\to R} \left(E\right)-dx\right) 
+\end{equation} 
+o\`{u} $F_{E\to R} \left(E\right)$ et $F_{R\to E} \left(E\right)$ sont respectivement les fonctions \'{e}nergie-distance et distance-\'{e}nergie tabul\'{e}es lors de la phase d'initialisation de Geant4 pour chaque mat\'{e}riau et chaque type de particule.Dans le cas adjoint, le gain d'\'{e}nergie moyen sur un petit pas est calcul\'{e} comme dans l'\'{e}quation \eqref{GrindEQ__20_}, tandis que pour un pas plus long, il est donn\'{e} par
+\begin{equation} \label{GrindEQ__22_} 
+dE=-F_{R\to E} \left(F_{E\to R} \left(E\right)+dx\right)-E 
+\end{equation} 
+Un terme de fluctuation de perte suppl\'{e}mentaire est calcul\'{e} dans Geant4 apr\`{e}s le calcul de la perte d'\'{e}nergie moyenne.
+
+\noindent Pour tenir compte de cette fluctuation dans la simulation adjointe, nous ajoutons au gain d'\'{e}nergie moyen la fluctuation de perte d'\'{e}nergie obtenue dans le cas direct \`{a} l'\'{e}nergie $E=E_{0} +dE_{mean} $, o\`{u} $dE_{mean} $ repr\'{e}sente le gain d'\'{e}nergie moyen et $E_{0} $ l'\'{e}nergie avant l'\'{e}tape.
+
+\noindent Enfin, \`{a} la fin de chaque \'{e}tape de suivi, le poids d'une particule charg\'{e}e adjointe est corrig\'{e} par le facteur ${S_{pow} \left(E_{1} \right)\mathord{\left/ {\vphantom {S_{pow} \left(E_{1} \right) S_{pow} \left(E_{0} \right)}} \right. \kern-\nulldelimiterspace} S_{pow} \left(E_{0} \right)} $, correspondant au rapport entre ses pouvoirs d'arr\^{e}t avant et apr\`{e}s l'\'{e}tape. La n\'{e}cessit\'{e} de cette correction de poids est expliqu\'{e}e \`{a} la section 2.2.6.
+
+\noindent 
+
+\noindent \textbf{3.4. Diffusion multiple }
+
+\noindent Pour simuler la diffusion multiple inverse, nous utilisons le m\^{e}me mod\`{e}le que pour le cas direct. 
+
+\noindent Cette approximation augmente l'\'{e}cart entre les r\'{e}sultats de la simulation adjointe et de la simulation directe \`{a} $\sim $10-15~\%.
+
+\noindent 
+
+\noindent \textbf{4. Impl\'{e}mentation du mode de simulation RMC dans GRAS }
+
+\noindent L'Agence spatiale europ\'{e}enne ($ESA$) soutient le d\'{e}veloppement et l'utilisation de l'outil Geant4 Radiation Analysis for Space  ($GRAS$), destin\'{e} au calcul pr\'{e}cis, avec Geant4, des effets du rayonnement spatial sur les composants \'{e}lectroniques, les panneaux solaires, les dispositifs optiques dans les charges utiles complexes et la g\'{e}om\'{e}trie des satellites [5].
+
+\noindent Dans $GRAS$, l'utilisateur peut s\'{e}lectionner un ensemble de modules d'analyse (dose, fluence, spectre $LET$, etc.) via les commandes interactives de Geant4 afin de configurer rapidement une simulation Geant4 sans avoir recours au codage C++. 
+
+\noindent Afin de rendre le code $GRAS$ plus attractif pour les ing\'{e}nieurs spatiaux, souvent r\'{e}ticents \`{a} utiliser les codes Monte Carlo en raison de leur grande complexit\'{e}, l'$ESA$ a financ\'{e} l'extension de $GRAS$ pour utiliser le mode $MC$ inverse impl\'{e}ment\'{e} dans Geant4. En raison de la s\'{e}paration claire entre les phases de suivi inverse et direct dans la mise en {\oe}uvre de la m\'{e}thode $MC$ inverse dans Geant4, aucune modification des modules d'analyse existants dans $GRAS$ n'a \'{e}t\'{e} n\'{e}cessaire.
+
+\noindent Gr\^{a}ce \`{a} la s\'{e}paration claire des phases de suivi inverse et direct lors de l'impl\'{e}mentation de la m\'{e}thode $MC$ inverse dans Geant4, aucune modification des modules d'analyse existants dans $GRAS$ n'a \'{e}t\'{e} n\'{e}cessaire. Les principales modifications du code $GRAS$ ont concern\'{e} les gestionnaires d'analyse et d'histogrammes. Cela signifie que la d\'{e}finition du module d'analyse $GRAS$ pour les modes $MC$ direct et inverse est identique. 
+
+\noindent Les principales modifications du code $GRAS$ requises concernaient les gestionnaires d'analyse et d'histogramme. Pour chaque scalaire et histogramme $1D$ calcul\'{e}s dans $GRAS$ lors d'une simulation directe, une matrice de r\'{e}ponse du signal en fonction du type et de l'\'{e}nergie des particules primaires est calcul\'{e}e lors de la simulation adjointe. \`{A} la fin de la simulation adjointe, ces matrices de r\'{e}ponse sont ensuite normalis\'{e}es selon des spectres primaires sp\'{e}cifi\'{e}s par l'utilisateur, qui peuvent \^{e}tre exponentiels, en loi de puissance ou d\'{e}finis par des histogrammes $1D$. Ainsi, une seule simulation suffit pour couvrir tous les cas de source externe primaire dans l'environnement spatial. \`{A} l'heure actuelle, seule une source externe isotrope peut \^{e}tre prise en compte, mais cette approche pourrait \^{e}tre \'{e}tendue ult\'{e}rieurement aux cas non isotropes.
+
+\noindent 
+
+\noindent \textbf{5. R\'{e}sultats et discussions }
+
+\noindent Nous avons test\'{e} notre impl\'{e}mentation de la m\'{e}thode $MC$ inverse dans Geant4 et son inclusion dans $GRAS$ avec deux g\'{e}om\'{e}tries de test pr\'{e}sent\'{e}es dans la Figure 3. 
+
+\noindent La premi\`{e}re g\'{e}om\'{e}trie de test, sur le panneau de gauche, consiste en un minuscule cylindre sensible en silicium de 1 mm de hauteur et de 1 mm de rayon, plac\'{e} au centre d'une couche sph\'{e}rique de blindage en aluminium de 10 cm de rayon et de 2 mm d'\'{e}paisseur. 
+
+\noindent Deux plaques de tantale suppl\'{e}mentaires de 0,5 mm d'\'{e}paisseur sont plac\'{e}es \`{a} l'int\'{e}rieur du blindage, au-dessus et en dessous du volume sensible. 
+
+\noindent Nous avons calcul\'{e}, \`{a} l'aide des m\'{e}thodes $MC$ adjointe et directe, l'\'{e}nergie d\'{e}pos\'{e}e dans le cylindre sensible ainsi que le flux de particules secondaires p\'{e}n\'{e}trant dans ce volume, pour une source isotrope externe d'\'{e}lectrons et de protons. 
+
+\noindent Dans toutes les simulations, les r\'{e}actions d'ionisation, le rayonnement de freinage d'$e^{-} $, la diffusion Compton, l'effet photo\'{e}lectrique, et la diffusion multiple sont appliqu\'{e}s.
+
+\noindent Dans la Figure 4 tous les r\'{e}sultats obtenus avec un spectre exponentiel $e^{-{E\mathord{\left/ {\vphantom {E MeV}} \right. \kern-\nulldelimiterspace} MeV} } $, dans la gamme d'\'{e}nergie [1 keV, 10 MeV], avec une fluence omnidirectionnelle de 1/cm², sont repr\'{e}sent\'{e}s en noir pour le mode $MC$ inverse et en gris pour le mode $MC$direct. 
+
+\noindent Dans le panneau sup\'{e}rieur gauche, la diff\'{e}rence en pourcentage de l'\'{e}nergie calcul\'{e}e d\'{e}pos\'{e}e dans le cylindre sensible par rapport \`{a} l'\'{e}nergie d\'{e}pos\'{e}e obtenue \`{a} la fin de la simulation directe est repr\'{e}sent\'{e}e en fonction du temps de calcul. 
+
+\noindent Tous les calculs pr\'{e}sent\'{e}s ici ont \'{e}t\'{e} r\'{e}alis\'{e}s sur un processeur Intel Xeon quadric{\oe}ur \`{a} 2,4 GHz, en utilisant un seul c{\oe}ur pour chaque simulation.
+
+\noindent Un \'{e}cart de 10 \% est observ\'{e} entre les \'{e}nergies d\'{e}pos\'{e}es calcul\'{e}es avec les simulations Monte Carlo inverse et directe. 
+
+\noindent Dans le panneau sup\'{e}rieur droit de la Figure 4, l'\'{e}nergie d\'{e}pos\'{e}e est repr\'{e}sent\'{e}e en fonction de l'\'{e}nergie du $e^{-} $ primaire. 
+
+\noindent Dans les panneaux inf\'{e}rieurs gauche et droit, le nombre de $e^{-} $ et de $\gamma $ p\'{e}n\'{e}trant dans le cylindre sensible est \'{e}galement repr\'{e}sent\'{e} en fonction de l'\'{e}nergie. 
+
+\noindent L'\'{e}nergie d\'{e}pos\'{e}e par rapport au primaire et le spectre du $e^{-} $ secondaire obtenus pour les deux simulations concordent bien. 
+
+\noindent Un bon accord est \'{e}galement obtenu pour le flux gamma \`{a} une \'{e}nergie de $\mathrm{\le}$ 200 keV, tandis qu'\`{a} plus haute \'{e}nergie, l'\'{e}cart augmente. 
+
+\noindent La raison de ces \'{e}carts entre les r\'{e}sultats des simulations Monte Carlo directe et inverse sera discut\'{e}e ult\'{e}rieurement.
+
+\noindent Il ressort clairement du panneau sup\'{e}rieur gauche de la Figure 4 que, pour ce cas de simulation sp\'{e}cifique o\`{u} la partie sensible est tr\`{e}s petite par rapport au reste de la g\'{e}om\'{e}trie, la m\'{e}thode $MC$ inverse atteint des r\'{e}sultats pr\'{e}cis beaucoup plus rapidement que la m\'{e}thode $MC$ directe.
+
+\noindent Pour quantifier la rapidit\'{e} des diff\'{e}rentes m\'{e}thodes de Monte Carlo afin d'atteindre la pr\'{e}cision requise des r\'{e}sultats, nous utilisons le facteur de m\'{e}rite ($FOM$) pour l'\'{e}nergie d\'{e}pos\'{e}e, d\'{e}fini comme 
+\begin{equation} \label{GrindEQ__23_} 
+FOM=\frac{1}{R^{2} T\left[\min \right]}  
+\end{equation} 
+avec $R$ la pr\'{e}cision relative de l'\'{e}nergie d\'{e}pos\'{e}e calcul\'{e}e et $T$ le temps de calcul en minutes n\'{e}cessaire pour atteindre cette pr\'{e}cision. 
+
+\noindent Pour les r\'{e}sultats inverses et directs pr\'{e}sent\'{e}s dans la Figure 4, nous avons des $FOM$ de 7~600 et 4,9 respectivement. 
+
+\noindent Cela signifie que la m\'{e}thode $MC$ inverse est environ 1 250 fois plus rapide que la m\'{e}thode de Monte Carlo direct permet d'atteindre le m\^{e}me niveau de pr\'{e}cision dans les r\'{e}sultats calcul\'{e}s. 
+
+\noindent Autrement dit, la m\'{e}thode de Monte Carlo inverse atteint une pr\'{e}cision de 5 \%, 2 \% et 1 \% en environ 3, 20 et 80 s de temps de calcul, respectivement, tandis que la m\'{e}thode de Monte Carlo direct obtient les m\^{e}mes pr\'{e}cisions apr\`{e}s respectivement 1,36, 8,5 et 34,5 h. 
+
+\noindent Nous avons \'{e}galement \'{e}tudi\'{e} l'influence de la taille du volume sensible sur les r\'{e}sultats des simulations de Monte Carlo inverse et direct. 
+
+\noindent La figure 5 repr\'{e}sente la dose calcul\'{e}e par Geant4 pour les simulations de Monte Carlo inverse et direct dans le volume sensible en fonction de sa taille (rayon et hauteur du cylindre sensible). 
+
+\noindent Les panneaux sup\'{e}rieur et central montrent que la m\^{e}me d\'{e}pendance de la dose calcul\'{e}e \`{a} la taille du volume sensible est observ\'{e}e pour les simulations de Monte Carlo inverse et direct, et qu'une diff\'{e}rence relative maximale de 10 \% est observ\'{e}e entre les deux modes de simulation. 
+
+\noindent Le panneau inf\'{e}rieur montre que le temps n\'{e}cessaire pour obtenir une pr\'{e}cision de 1 \% dans le cas de la simulation inverse ne varie pas en fonction de la taille du volume sensible et est d'environ 70 \`{a} 80 s pour cette configuration g\'{e}om\'{e}trique particuli\`{e}re. 
+
+\noindent \`{A} l'inverse, en mode $MC$ direct, le temps de calcul augmente significativement lorsque la taille du volume sensible diminue et est sup\'{e}rieur de plusieurs ordres de grandeur au temps de calcul de la simulation $MC$ inverse. 
+
+\noindent La figure 6 pr\'{e}sente de la m\^{e}me mani\`{e}re les r\'{e}sultats obtenus avec le premier cas test (voir le panneau de gauche de la Figure 3) pour une source externe de protons pr\'{e}sentant un spectre ${1\mathord{\left/ {\vphantom {1 E}} \right. \kern-\nulldelimiterspace} E} $, une gamme d'\'{e}nergie de [1 keV, 200 MeV] et une fluence omnidirectionnelle de 1/cm².
+
+\noindent Comme dans la Figure 4, \`{a} l'exception des graphiques inf\'{e}rieurs gauche et droit repr\'{e}sentant respectivement la fluence des protons et $e^{-} $ p\'{e}n\'{e}trant dans le volume sensible. 
+
+\noindent La diff\'{e}rence relative entre l'\'{e}nergie totale d\'{e}pos\'{e}e calcul\'{e}e par les deux m\'{e}thodes est de 8 \%. 
+
+\noindent L'\'{e}nergie d\'{e}pos\'{e}e en fonction de l'\'{e}nergie primaire ainsi que le flux calcul\'{e} de protons et e p\'{e}n\'{e}trant dans le volume sensible obtenus par les deux m\'{e}thodes concordent bien. 
+
+\noindent Les $FOM$des calculs $MC$ inverse et direct sont respectivement de 6~450 et 5,7. 
+
+\noindent Cela signifie que, pour le cas de simulation consid\'{e}r\'{e} ici, la m\'{e}thode $MC$ inverse est environ 1~000 fois plus rapide que la m\'{e}thode $MC$ direct pour obtenir le m\^{e}me niveau de pr\'{e}cision dans les r\'{e}sultats calcul\'{e}s. 
+
+\noindent Pour le deuxi\`{e}me cas de simulation, nous utilisons la g\'{e}om\'{e}trie repr\'{e}sent\'{e}e dans le graphique de droite de la Figure 3. 
+
+\noindent Elle correspond \`{a} un d\'{e}tecteur du $SREM$ (Standard Radiation Environment Monitor) de l'$ESA$, compos\'{e} de deux diodes au silicium align\'{e}es autour du t\'{e}lescope et entour\'{e}es de blindages diff\'{e}rents en aluminium et en tantale. 
+
+\noindent La plaque sup\'{e}rieure du d\'{e}tecteur mesure 4,4 cm [12]. 
+
+\noindent Nous avons calcul\'{e}, par les m\'{e}thodes $MC$ inverse et directe, l'\'{e}nergie d\'{e}pos\'{e}e dans la petite diode sup\'{e}rieure ainsi que le flux de particules secondaires entrant dans cette diode, pour des sources isotropes externes d'\'{e}lectrons et de protons. 
+
+\noindent La Figure 7 pr\'{e}sente les r\'{e}sultats obtenus pour une source externe de $e^{-} $ avec un spectre exponentiel $e^{{-E\mathord{\left/ {\vphantom {-E MeV}} \right. \kern-\nulldelimiterspace} MeV} } $, dans une gamme d'\'{e}nergie [1 keV, 10 MeV] et une fluence omnidirectionnelle de 1/cm², de la m\^{e}me mani\`{e}re que la Figure 4. 
+
+\noindent La diff\'{e}rence entre l'\'{e}nergie totale d\'{e}pos\'{e}e obtenue avec les m\'{e}thodes inverse et directe
+
+\noindent La simulation $MC$ est de 2 \`{a} 3 \%. On observe une assez bonne concordance entre les deux modes de simulation concernant la d\'{e}pendance de l'\'{e}nergie d\'{e}pos\'{e}e \`{a} l'\'{e}nergie primaire, avec des \'{e}carts plus importants \`{a} faible \'{e}nergie.
+
+\noindent La concordance entre le flux calcul\'{e} d'$e^{-} $entrant est plut\^{o}t bonne \`{a} toutes les \'{e}nergies.
+
+\noindent Les flux de gamma calcul\'{e}s sont en tr\`{e}s bonne concordance \`{a} une \'{e}nergie inf\'{e}rieure \`{a} 200 keV, tandis que des \'{e}carts plus importants sont observ\'{e}s \`{a} plus haute \'{e}nergie.
+
+\noindent Les $FOM$ des calculs $MC$inverse et direct sont respectivement de 200 et 2,7 pour cette simulation. Cela signifie que, bien que la taille de la diode sensible ne soit pas tr\`{e}s petite par rapport \`{a} la g\'{e}om\'{e}trie globale, la m\'{e}thode $MC$ inverse est n\'{e}anmoins 70 fois plus rapide que la m\'{e}thode $MC$ directe dans ce cas de simulation.
+
+\noindent La Figure 8 pr\'{e}sente les r\'{e}sultats obtenus avec le deuxi\`{e}me cas test de simulation (voir le panneau de droite de la figure 3) pour une source externe de protons pr\'{e}sentant un spectre en loi de puissance $E^{-2} $, dans la gamme d'\'{e}nergie [100 keV, 200 MeV] et une fluence omnidirectionnelle de 1/cm², de la m\^{e}me mani\`{e}re que la Figure 6.
+
+\noindent La diff\'{e}rence entre l'\'{e}nergie totale d\'{e}pos\'{e}e obtenue avec les simulations $MC$ inverse et directe est de 20 \%. 
+
+\noindent Une bonne concordance est observ\'{e}e entre l'\'{e}nergie d\'{e}pos\'{e}e et l'\'{e}nergie primaire. La concordance avec le flux calcul\'{e} de protons entrants est excellente \`{a} toutes les \'{e}nergies.
+
+\noindent Le flux calcul\'{e} d'\'{e}lectrons secondaires est syst\'{e}matiquement plus \'{e}lev\'{e} pour la m\'{e}thode $MC$ inverse que pour la m\'{e}thode $MC$ directe.
+
+\noindent Les $FOM$ des calculs $MC$ inverse et directe sont respectivement de 1 000 et 4. Cela signifie que, dans ce cas de simulation, la m\'{e}thode $MC$ inverse est toujours 250 fois plus rapide que la m\'{e}thode $MC$directe.
+
+\noindent Bien que les r\'{e}sultats de la m\'{e}thode $MC$ adjointe concordent g\'{e}n\'{e}ralement bien avec ceux obtenus avec la m\'{e}thode $MC$directe, certaines divergences sont observ\'{e}es.
+
+\noindent Une source importante de ces divergences r\'{e}side dans le fait que nous avons utilis\'{e} pour la diffusion multiple inverse le m\^{e}me mod\`{e}le que pour le mode direct de Geant4.
+
+\noindent Dans cette approximation, l'\'{e}cart angulaire moyen est calcul\'{e} syst\'{e}matiquement \`{a} une \'{e}nergie inf\'{e}rieure \`{a} celle du mode direct, car l'effet de diffusion multiple est calcul\'{e} \`{a} l'\'{e}nergie d'une particule au d\'{e}but de l'\'{e}tape inverse, correspondant \`{a} la fin de l'\'{e}tape directe
+
+\noindent La diff\'{e}rence syst\'{e}matique des flux des $e^{-} $ secondaires dans le panneau inf\'{e}rieur droit de la Figure 8 est principalement due \`{a} cette approximation.
+
+\noindent Une autre source de divergence r\'{e}side dans le fait que la section efficace diff\'{e}rentielle utilis\'{e}e dans le processus de bremsstrahlung inverse est diff\'{e}rente de celle utilis\'{e}e dans le mode direct de bremsstrahlung mod\'{e}lis\'{e} dans le package \'{e}lectromagn\'{e}tique standard de Geant4.
+
+\noindent Cette diff\'{e}rence est \`{a} l'origine d'un flux gamma plus \'{e}lev\'{e} de 4 100 keV dans la simulation inverse par rapport \`{a} la simulation directe, comme le montrent les panneaux inf\'{e}rieurs droits des Figures 4 et 7.
+
+\noindent La section efficace diff\'{e}rentielle utilis\'{e}e dans le mod\`{e}le de rayonnement de freinage inverse est obtenue par d\'{e}rivation num\'{e}rique de la section efficace directe fournie par le mod\`{e}le direct sur l'\'{e}nergie du $\gamma $secondaire.
+
+\noindent Cette proc\'{e}dure serait correcte si la distribution des secondaires dans le mod\`{e}le de rayonnement de freinage direct \'{e}tait \'{e}chantillonn\'{e}e \`{a} partir de cette section efficace diff\'{e}rentielle.
+
+\noindent Malheureusement, ce n'est pas le cas car dans le package standard \'{e}lectromagn\'{e}tique Geant4, des param\'{e}trisations ind\'{e}pendantes sont utilis\'{e}es pour les sections efficaces et l'\'{e}chantillonnage du secondaire pour le processus de Bremsmstrahlung.
+
+\noindent Cela signifie que, dans le mod\`{e}le direct, si l'on int\`{e}gre la section efficace diff\'{e}rentielle effective utilis\'{e}e pour la production des gammas de bremsstrahlung, celle-ci ne sera pas identique \`{a} la section efficace param\'{e}tr\'{e}e. Nous pr\'{e}voyons de corriger ce probl\`{e}me en appliquant un facteur de pond\'{e}ration suppl\'{e}mentaire apr\`{e}s l'apparition d'un bremsstrahlung inverse. 
+
+\noindent Ce facteur de pond\'{e}ration devrait \^{e}tre le rapport entre la section efficace diff\'{e}rentielle utilis\'{e}e dans la simulation adjointe et celle effectivement utilis\'{e}e dans le mod\`{e}le de bremsstrahlung direct.
+
+\noindent \`{A} cette fin, nous \'{e}tudions la faisabilit\'{e} de l'utilisation de la section efficace diff\'{e}rentielle dans l'impl\'{e}mentation des mod\`{e}les \'{e}lectromagn\'{e}tiques PENELOPE dans Geant4.
+
+\noindent Il convient \'{e}galement de noter que, dans de rares cas, une trace adjointe peut avoir un poids beaucoup trop \'{e}lev\'{e} lorsqu'elle atteint la source externe.
+
+\noindent Bien que cela soit rare, cela peut alt\'{e}rer consid\'{e}rablement les r\'{e}sultats de la simulation.
+
+\noindent La raison de ce poids \'{e}lev\'{e} est l'apparition, \`{a} faible \'{e}nergie \'{e}lectronique et gamma, des processus photo\'{e}lectriques et de bremsstrahlung au sein des m\^{e}mes traces adjointes.
+
+\noindent Malheureusement, des investigations compl\'{e}mentaires sont n\'{e}cessaires pour r\'{e}soudre ce probl\`{e}me au niveau des processus physiques.
+
+\noindent Cependant, ce poids peut \^{e}tre supprim\'{e} dans la partie analyse du code en ajoutant un test sur le poids adjoint apr\`{e}s la phase de suivi adjoint.
+
+\noindent Cela a \'{e}t\'{e} fait pour les r\'{e}sultats de simulation pr\'{e}sent\'{e}s ici, et un code de correction \'{e}quivalent est disponible pour les utilisateurs dans les exemples fournis.
+
+\noindent 
+
+\noindent \textbf{6. Conclusion }
+
+\noindent Nous avons impl\'{e}ment\'{e} avec succ\`{e}s la m\'{e}thode de Monte Carlo inverse/adjointe dans la bo\^{i}te \`{a} outils Geant4 et l'avons ajout\'{e}e \`{a} l'outil $GRAS$ pour les processus \'{e}lectromagn\'{e}tiques des \'{e}lectrons, des protons et des ions. 
+
+\noindent En consid\'{e}rant deux cas de simulation diff\'{e}rents, nous avons montr\'{e} que le mode Monte Carlo inverse de Geant4 fournit des r\'{e}sultats en assez bonne concordance avec les r\'{e}sultats de $MC$ direct et avec un temps de calcul bien inf\'{e}rieur \`{a} celui du mode $MC$ direct. 
+
+\noindent Nous pr\'{e}voyons de r\'{e}duire les \'{e}carts de 10 \% entre les r\'{e}sultats de $MC$ inverse et direct en am\'{e}liorant les mod\`{e}les de diffusion multiple inverse et de rayonnement de freinage inverse. 
+
+\noindent Nous envisageons \'{e}galement d'\'{e}tendre le mode $MC$ inverse de Geant4 \`{a} certains processus hadroniques, comme par exemple la diffusion \'{e}lastique et in\'{e}lastique des neutrons de basse \'{e}nergie.
+
+\noindent 
+
+\noindent 
+
+\noindent 
+
+\noindent 
+
+ 
+
+
+\end{document}
+

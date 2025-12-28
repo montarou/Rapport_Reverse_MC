@@ -1,0 +1,912 @@
+\documentclass[11pt,a4paper]{article}
+
+% ============ PACKAGES ============
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, calc, fit, backgrounds, decorations.pathreplacing, chains, 3d, angles, quotes}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{tcolorbox}
+\tcbuselibrary{listings, skins, breakable}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{siunitx}
+
+% ============ CONFIGURATION ============
+\geometry{margin=2.5cm}
+
+% Couleurs pour le code
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.97,0.97,0.97}
+\definecolor{keywordblue}{rgb}{0.13,0.13,1}
+\definecolor{commentgreen}{rgb}{0.0,0.5,0.0}
+\definecolor{stringred}{rgb}{0.7,0.0,0.0}
+\definecolor{preprocessor}{rgb}{0.5,0.0,0.5}
+
+% Style pour les listings C++
+\lstdefinestyle{cppstyle}{
+    backgroundcolor=\color{backcolour},
+    commentstyle=\color{commentgreen}\itshape,
+    keywordstyle=\color{keywordblue}\bfseries,
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{stringred},
+    basicstyle=\ttfamily\small,
+    breakatwhitespace=false,
+    breaklines=true,
+    captionpos=b,
+    keepspaces=true,
+    numbers=left,
+    numbersep=5pt,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=2,
+    language=C++,
+    morekeywords={override, nullptr, unique_ptr, vector, string, explicit, auto,
+                  G4Step, G4StepPoint, G4LogicalVolume, G4VPhysicalVolume,
+                  G4ThreeVector, RunAction, SteppingAction, PatchGrid},
+    morecomment=[l][\color{preprocessor}]{\#}
+}
+
+\lstset{style=cppstyle}
+
+% Boîtes colorées pour les notes
+\newtcolorbox{notebox}[1][]{
+    colback=blue!5!white,
+    colframe=blue!75!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+\newtcolorbox{warningbox}[1][]{
+    colback=orange!5!white,
+    colframe=orange!75!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+\newtcolorbox{infobox}[1][]{
+    colback=green!5!white,
+    colframe=green!50!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+\newtcolorbox{conceptbox}[1][]{
+    colback=purple!5!white,
+    colframe=purple!60!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+\newtcolorbox{physicsbox}[1][]{
+    colback=teal!5!white,
+    colframe=teal!60!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+\newtcolorbox{mathbox}[1][]{
+    colback=red!5!white,
+    colframe=red!60!black,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable
+}
+
+% En-tête et pied de page
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\textit{Analyse de SteppingAction.cc}}
+\fancyhead[R]{\textit{Geant4 -- Reverse Computing}}
+\fancyfoot[C]{\thepage}
+
+% Titre
+\title{%
+    \vspace{-1cm}
+    \textbf{Analyse détaillée de \texttt{SteppingAction.cc}}\\[0.5em]
+    \large Implémentation du scoring de fluence par patchs sphériques\\[0.3em]
+    \normalsize Projet Geant4 -- Reverse Computing
+}
+\author{Documentation technique}
+\date{\today}
+
+% ============ DOCUMENT ============
+\begin{document}
+
+\maketitle
+
+\tableofcontents
+\newpage
+
+% ==============================================================================
+\section{Vue d'ensemble}
+% ==============================================================================
+
+Le fichier \texttt{SteppingAction.cc} contient l'implémentation de la méthode \texttt{UserSteppingAction}, qui constitue le \textbf{cœur algorithmique} du calcul de fluence dans ce projet de simulation Geant4.
+
+\begin{physicsbox}[Objectif physique]
+Cette classe implémente le \textbf{scoring de fluence} sur une microsphère discrétisée en patchs. Pour chaque pas de particule effectué dans la coquille sphérique :
+\begin{enumerate}[noitemsep]
+    \item Déterminer la position angulaire $(\theta, \phi)$ du point d'entrée
+    \item Identifier le patch $(k, m)$ correspondant sur la grille sphérique
+    \item Accumuler le poids statistique dans la matrice de fluence
+\end{enumerate}
+
+Dans le contexte du \emph{reverse computing} (méthode adjointe), le poids représente l'importance de la contribution de chaque trajectoire au résultat final.
+\end{physicsbox}
+
+% ==============================================================================
+\section{Code source complet}
+% ==============================================================================
+
+\begin{lstlisting}[caption={SteppingAction.cc -- Code source complet}, label={lst:steppingaction_cc}]
+#include "SteppingAction.hh"
+#include "RunAction.hh"
+#include "PatchGrid.hh"
+#include "DetectorConstruction.hh"
+
+#include "G4Step.hh"
+#include "G4LogicalVolume.hh"
+#include "G4VPhysicalVolume.hh"
+#include "G4SystemOfUnits.hh"
+
+void SteppingAction::UserSteppingAction(const G4Step* step)
+{
+  // Filtre : on ne score que les pas FAITS dans la coquille
+  const auto* pre = step->GetPreStepPoint();
+  const auto* lv  = pre->GetTouchableHandle()->GetVolume()->GetLogicalVolume();
+  if (!lv) return;
+
+  // Identifie la coquille par son nom
+  if (lv->GetName() != "ShellLV") return;
+
+  // Coordonnees spheriques par rapport a l'origine (centre microsphere)
+  const auto x = pre->GetPosition();       // mm
+  const double r  = x.mag();
+  if (r <= 0.) return;
+
+  const double th = std::acos(x.z()/r);    // [0,pi]
+  double ph = std::atan2(x.y(), x.x());    // [-pi,pi]
+  if (ph < 0) ph += 2.0*M_PI;              // [0,2pi)
+
+  int k, m;
+  auto* grid = fRun->GetPatch();
+  grid->IndexOf(th, ph, k, m);
+
+  // Ajoute le poids (1 en forward ; poids adjoint sinon)
+  auto& F = fRun->Fluence();
+  F[k][m] += pre->GetWeight();
+}
+\end{lstlisting}
+
+% ==============================================================================
+\section{Analyse des inclusions}
+% ==============================================================================
+
+\begin{lstlisting}[numbers=none]
+#include "SteppingAction.hh"
+#include "RunAction.hh"
+#include "PatchGrid.hh"
+#include "DetectorConstruction.hh"
+
+#include "G4Step.hh"
+#include "G4LogicalVolume.hh"
+#include "G4VPhysicalVolume.hh"
+#include "G4SystemOfUnits.hh"
+\end{lstlisting}
+
+\subsection{En-têtes du projet}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{4.5cm}p{9cm}@{}}
+\toprule
+\textbf{En-tête} & \textbf{Éléments utilisés} \\
+\midrule
+\texttt{SteppingAction.hh} & Déclaration de la classe, membre \texttt{fRun} \\
+\texttt{RunAction.hh} & \texttt{GetPatch()}, \texttt{Fluence()} \\
+\texttt{PatchGrid.hh} & \texttt{IndexOf(theta, phi, k, m)} \\
+\texttt{DetectorConstruction.hh} & Non utilisé directement (peut être retiré) \\
+\bottomrule
+\end{tabular}
+\caption{En-têtes du projet et leur utilisation}
+\end{table}
+
+\begin{warningbox}[Inclusion superflue]
+L'inclusion de \texttt{DetectorConstruction.hh} n'est pas utilisée dans ce fichier. Elle peut être retirée pour :
+\begin{itemize}[noitemsep]
+    \item Réduire les dépendances de compilation
+    \item Accélérer la compilation
+    \item Clarifier les vraies dépendances du code
+\end{itemize}
+\end{warningbox}
+
+\subsection{En-têtes Geant4}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{4.5cm}p{9cm}@{}}
+\toprule
+\textbf{En-tête} & \textbf{Éléments utilisés} \\
+\midrule
+\texttt{G4Step.hh} & Classe \texttt{G4Step}, \texttt{GetPreStepPoint()} \\
+\texttt{G4LogicalVolume.hh} & \texttt{GetName()} pour identifier le volume \\
+\texttt{G4VPhysicalVolume.hh} & \texttt{GetLogicalVolume()} \\
+\texttt{G4SystemOfUnits.hh} & Constante \texttt{M\_PI} (via inclusion indirecte) \\
+\bottomrule
+\end{tabular}
+\caption{En-têtes Geant4 et leur utilisation}
+\end{table}
+
+% ==============================================================================
+\section{Analyse détaillée de \texttt{UserSteppingAction}}
+% ==============================================================================
+
+\subsection{Signature de la méthode}
+
+\begin{lstlisting}[numbers=none]
+void SteppingAction::UserSteppingAction(const G4Step* step)
+\end{lstlisting}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{4cm}p{9.5cm}@{}}
+\toprule
+\textbf{Élément} & \textbf{Description} \\
+\midrule
+\texttt{void} & Pas de valeur de retour \\
+\texttt{SteppingAction::} & Méthode de la classe \texttt{SteppingAction} \\
+\texttt{UserSteppingAction} & Nom imposé par Geant4 (surcharge) \\
+\texttt{const G4Step* step} & Pointeur vers le pas courant (lecture seule) \\
+\bottomrule
+\end{tabular}
+\caption{Signature de la méthode}
+\end{table}
+
+\subsection{Étape 1 : Extraction du point de pré-step}
+
+\begin{lstlisting}[numbers=none]
+const auto* pre = step->GetPreStepPoint();
+\end{lstlisting}
+
+\begin{conceptbox}[PreStepPoint vs PostStepPoint]
+Un \texttt{G4Step} contient deux points :
+\begin{itemize}[noitemsep]
+    \item \texttt{PreStepPoint} : État de la particule au \textbf{début} du pas
+    \item \texttt{PostStepPoint} : État de la particule à la \textbf{fin} du pas
+\end{itemize}
+
+\textbf{Pourquoi utiliser PreStepPoint ici ?}
+\begin{enumerate}[noitemsep]
+    \item C'est le point d'entrée dans le volume (position exacte sur la frontière)
+    \item Le volume logique est bien défini à ce point
+    \item Convention Geant4 pour le scoring de fluence
+\end{enumerate}
+\end{conceptbox}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=1.2]
+    % Volumes
+    \fill[blue!10] (-3,-1.5) rectangle (0,1.5);
+    \fill[green!10] (0,-1.5) rectangle (3,1.5);
+    \draw[thick] (0,-1.5) -- (0,1.5);
+    
+    % Labels
+    \node at (-1.5, 1.2) {\footnotesize Volume A};
+    \node at (1.5, 1.2) {\footnotesize ShellLV};
+    
+    % Trajectory
+    \draw[->, very thick, red] (-2.5,0) -- (-0.1,0);
+    \draw[->, very thick, red] (0.1,0) -- (2,0);
+    
+    % Points
+    \fill[blue] (0,0) circle (3pt) node[above, yshift=3pt] {\footnotesize PreStepPoint};
+    \fill[orange] (2,0) circle (3pt) node[above, yshift=3pt] {\footnotesize PostStepPoint};
+    
+    % Step annotation
+    \draw[<->, thick] (0,-0.5) -- (2,-0.5) node[midway, below] {\footnotesize Step dans ShellLV};
+\end{tikzpicture}
+\caption{Position du PreStepPoint lors de l'entrée dans un volume}
+\label{fig:steppoints}
+\end{figure}
+
+\subsection{Étape 2 : Extraction du volume logique}
+
+\begin{lstlisting}[numbers=none]
+const auto* lv = pre->GetTouchableHandle()->GetVolume()->GetLogicalVolume();
+if (!lv) return;
+\end{lstlisting}
+
+Cette chaîne d'appels navigue dans la hiérarchie géométrique de Geant4 :
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    node distance=0.8cm,
+    box/.style={rectangle, draw=black, thick, minimum width=3.5cm, minimum height=0.8cm, align=center, fill=blue!10},
+    arrow/.style={->, thick, >=stealth}
+]
+
+\node[box] (pre) {G4StepPoint\\(pre)};
+\node[box, right=1.5cm of pre] (touch) {G4TouchableHandle};
+\node[box, right=1.5cm of touch] (phys) {G4VPhysicalVolume};
+\node[box, right=1.5cm of phys] (log) {G4LogicalVolume\\(lv)};
+
+\draw[arrow] (pre) -- node[above, font=\footnotesize\ttfamily] {GetTouchableHandle()} (touch);
+\draw[arrow] (touch) -- node[above, font=\footnotesize\ttfamily] {GetVolume()} (phys);
+\draw[arrow] (phys) -- node[above, font=\footnotesize\ttfamily] {GetLogicalVolume()} (log);
+
+\end{tikzpicture}
+\caption{Chaîne d'extraction du volume logique}
+\label{fig:volumechain}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{4cm}p{9.5cm}@{}}
+\toprule
+\textbf{Classe Geant4} & \textbf{Rôle} \\
+\midrule
+\texttt{G4TouchableHandle} & Gère la position dans la hiérarchie géométrique \\
+\texttt{G4VPhysicalVolume} & Volume placé dans l'espace (position, rotation) \\
+\texttt{G4LogicalVolume} & Volume logique (forme, matériau, nom) \\
+\bottomrule
+\end{tabular}
+\caption{Hiérarchie des volumes Geant4}
+\end{table}
+
+\begin{notebox}[Vérification de sécurité]
+Le test \texttt{if (!lv) return;} protège contre les cas où le volume serait invalide (par exemple, particule hors de la géométrie). Bien que rare, cette situation peut survenir dans certaines configurations.
+\end{notebox}
+
+\subsection{Étape 3 : Filtrage par nom de volume}
+
+\begin{lstlisting}[numbers=none]
+if (lv->GetName() != "ShellLV") return;
+\end{lstlisting}
+
+\begin{infobox}[Stratégie de filtrage]
+Le code ne score que les pas effectués dans la \textbf{coquille sphérique} (\texttt{"ShellLV"}). Cette approche :
+\begin{itemize}[noitemsep]
+    \item \textbf{Avantage} : Simple, directe, facile à comprendre
+    \item \textbf{Inconvénient} : Comparaison de chaînes à chaque pas (coût CPU)
+\end{itemize}
+
+\textbf{Alternative plus performante} : Stocker un pointeur vers le volume cible et comparer les adresses :
+\begin{lstlisting}[numbers=none]
+if (lv != fShellLV) return;  // Comparaison de pointeurs
+\end{lstlisting}
+\end{infobox}
+
+\subsection{Étape 4 : Extraction de la position}
+
+\begin{lstlisting}[numbers=none]
+const auto x = pre->GetPosition();       // mm
+const double r  = x.mag();
+if (r <= 0.) return;
+\end{lstlisting}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{4cm}p{4cm}p{5.5cm}@{}}
+\toprule
+\textbf{Variable} & \textbf{Type} & \textbf{Description} \\
+\midrule
+\texttt{x} & \texttt{G4ThreeVector} & Position $(x, y, z)$ en mm \\
+\texttt{r} & \texttt{double} & Distance à l'origine $r = ||\vec{x}||$ \\
+\bottomrule
+\end{tabular}
+\caption{Variables de position}
+\end{table}
+
+\begin{mathbox}[Calcul du rayon]
+La méthode \texttt{mag()} de \texttt{G4ThreeVector} calcule la magnitude (norme euclidienne) :
+\begin{equation}
+r = ||\vec{x}|| = \sqrt{x^2 + y^2 + z^2}
+\end{equation}
+
+Le test \texttt{if (r <= 0.)} protège contre la division par zéro dans le calcul de $\theta$.
+\end{mathbox}
+
+\subsection{Étape 5 : Conversion en coordonnées sphériques}
+
+\begin{lstlisting}[numbers=none]
+const double th = std::acos(x.z()/r);    // [0,pi]
+double ph = std::atan2(x.y(), x.x());    // [-pi,pi]
+if (ph < 0) ph += 2.0*M_PI;              // [0,2pi)
+\end{lstlisting}
+
+\begin{mathbox}[Coordonnées sphériques]
+La conversion des coordonnées cartésiennes $(x, y, z)$ vers les coordonnées sphériques $(r, \theta, \phi)$ :
+
+\begin{align}
+r &= \sqrt{x^2 + y^2 + z^2} \\[0.5em]
+\theta &= \arccos\left(\frac{z}{r}\right) \in [0, \pi] \\[0.5em]
+\phi &= \text{atan2}(y, x) \in [-\pi, \pi] \xrightarrow{\text{normalisation}} [0, 2\pi)
+\end{align}
+
+\textbf{Convention utilisée :}
+\begin{itemize}[noitemsep]
+    \item $\theta = 0$ : Pôle Nord (axe $+z$)
+    \item $\theta = \pi$ : Pôle Sud (axe $-z$)
+    \item $\phi = 0$ : Axe $+x$
+    \item $\phi = \pi/2$ : Axe $+y$
+\end{itemize}
+\end{mathbox}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=2]
+    % Axes
+    \draw[->] (0,0,0) -- (1.5,0,0) node[right] {$x$};
+    \draw[->] (0,0,0) -- (0,1.5,0) node[above] {$z$};
+    \draw[->] (0,0,0) -- (0,0,1.5) node[below left] {$y$};
+    
+    % Sphere outline
+    \draw[gray, dashed] (0,0) circle (1);
+    
+    % Point
+    \coordinate (P) at (0.6, 0.7, 0.4);
+    \fill[red] (P) circle (1.5pt) node[above right] {$P(x,y,z)$};
+    
+    % r vector
+    \draw[->, thick, blue] (0,0,0) -- (P) node[midway, above left] {$r$};
+    
+    % Projection on xy plane
+    \coordinate (Pxy) at (0.6, 0, 0.4);
+    \draw[dashed, gray] (P) -- (Pxy);
+    \draw[dashed, gray] (0,0,0) -- (Pxy);
+    
+    % Theta angle
+    \draw[thick, green!50!black] (0,0.3,0) arc (90:50:0.3) node[midway, above] {$\theta$};
+    
+    % Phi angle
+    \draw[thick, orange] (0.3,0,0) arc (0:34:0.3) node[midway, right] {$\phi$};
+    
+\end{tikzpicture}
+\caption{Définition des coordonnées sphériques $(\theta, \phi)$}
+\label{fig:spherical}
+\end{figure}
+
+\subsubsection{Pourquoi \texttt{atan2} au lieu de \texttt{atan} ?}
+
+\begin{conceptbox}[Avantages de \texttt{atan2(y, x)}]
+La fonction \texttt{atan2(y, x)} présente plusieurs avantages sur \texttt{atan(y/x)} :
+
+\begin{enumerate}
+    \item \textbf{Quadrant correct} : Retourne l'angle dans le bon quadrant $[-\pi, \pi]$
+    \item \textbf{Pas de division} : Évite la division par zéro quand $x = 0$
+    \item \textbf{Précision} : Meilleure précision numérique près des axes
+\end{enumerate}
+
+\begin{tabular}{@{}ccc@{}}
+\toprule
+$(x, y)$ & \texttt{atan(y/x)} & \texttt{atan2(y, x)} \\
+\midrule
+$(1, 1)$ & $\pi/4$ & $\pi/4$ \\
+$(-1, 1)$ & $-\pi/4$ (faux!) & $3\pi/4$ \\
+$(0, 1)$ & Division par 0! & $\pi/2$ \\
+\bottomrule
+\end{tabular}
+\end{conceptbox}
+
+\subsubsection{Normalisation de $\phi$ dans $[0, 2\pi)$}
+
+\begin{lstlisting}[numbers=none]
+if (ph < 0) ph += 2.0*M_PI;              // [0,2pi)
+\end{lstlisting}
+
+Cette ligne transforme l'intervalle $[-\pi, \pi]$ en $[0, 2\pi)$ :
+
+\begin{equation}
+\phi_{\text{normalisé}} = \begin{cases}
+\phi & \text{si } \phi \geq 0 \\
+\phi + 2\pi & \text{si } \phi < 0
+\end{cases}
+\end{equation}
+
+\subsection{Étape 6 : Indexation du patch}
+
+\begin{lstlisting}[numbers=none]
+int k, m;
+auto* grid = fRun->GetPatch();
+grid->IndexOf(th, ph, k, m);
+\end{lstlisting}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{3cm}p{4cm}p{6.5cm}@{}}
+\toprule
+\textbf{Variable} & \textbf{Type} & \textbf{Description} \\
+\midrule
+\texttt{k} & \texttt{int} & Indice de la bande polaire $[0, N_\theta - 1]$ \\
+\texttt{m} & \texttt{int} & Indice du secteur azimutal $[0, N_\phi - 1]$ \\
+\texttt{grid} & \texttt{PatchGrid*} & Pointeur vers la grille de patchs \\
+\bottomrule
+\end{tabular}
+\caption{Variables d'indexation}
+\end{table}
+
+\begin{mathbox}[Algorithme d'indexation (dans PatchGrid)]
+L'algorithme de \texttt{IndexOf()} convertit $(\theta, \phi)$ en indices $(k, m)$ :
+
+\textbf{Pour $k$ (indice polaire)} :
+\begin{align}
+\mu &= \cos\theta \in [-1, 1] \\
+x &= \frac{1 - \mu}{2} \times N_\theta \in [0, N_\theta] \\
+k &= \lfloor x \rfloor \in [0, N_\theta - 1]
+\end{align}
+
+\textbf{Pour $m$ (indice azimutal)} :
+\begin{align}
+y &= \frac{\phi}{2\pi} \times N_\phi \in [0, N_\phi] \\
+m &= \lfloor y \rfloor \in [0, N_\phi - 1]
+\end{align}
+
+Cette discrétisation uniforme en $\mu$ (pas en $\theta$) garantit des patchs d'aire égale.
+\end{mathbox}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=1.0]
+    % Grid representation
+    \draw[step=0.5, gray, thin] (0,0) grid (6,3);
+    
+    % Axes
+    \draw[->] (-0.3,0) -- (6.5,0) node[right] {$m$ (azimutal)};
+    \draw[->] (0,-0.3) -- (0,3.5) node[above] {$k$ (polaire)};
+    
+    % Labels
+    \node[below] at (0,0) {\footnotesize 0};
+    \node[below] at (3,0) {\footnotesize 36};
+    \node[below] at (6,0) {\footnotesize 72};
+    \node[left] at (0,0) {\footnotesize 0};
+    \node[left] at (0,1.5) {\footnotesize 18};
+    \node[left] at (0,3) {\footnotesize 36};
+    
+    % Highlight one patch
+    \fill[red!30] (2,1) rectangle (2.5,1.5);
+    \node at (2.25, 1.25) {\tiny $(k,m)$};
+    
+    % Annotations
+    \node[below] at (3,-0.7) {$\phi \in [0, 2\pi]$};
+    \node[left, rotate=90] at (-0.7, 1.5) {$\theta \in [0, \pi]$};
+    
+    % Poles
+    \node[right] at (6.2, 0) {\footnotesize (pôle Sud)};
+    \node[right] at (6.2, 3) {\footnotesize (pôle Nord)};
+\end{tikzpicture}
+\caption{Représentation de la grille de patchs $(k, m)$}
+\label{fig:patchgrid}
+\end{figure}
+
+\subsection{Étape 7 : Accumulation de la fluence}
+
+\begin{lstlisting}[numbers=none]
+auto& F = fRun->Fluence();
+F[k][m] += pre->GetWeight();
+\end{lstlisting}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{4cm}p{9.5cm}@{}}
+\toprule
+\textbf{Expression} & \textbf{Signification} \\
+\midrule
+\texttt{fRun->Fluence()} & Retourne une référence à la matrice 2D \\
+\texttt{F[k][m]} & Accès à la cellule du patch $(k, m)$ \\
+\texttt{pre->GetWeight()} & Poids statistique de la particule \\
+\texttt{+=} & Accumulation (addition au contenu existant) \\
+\bottomrule
+\end{tabular}
+\caption{Décomposition de l'accumulation}
+\end{table}
+
+\begin{physicsbox}[Le poids statistique dans Geant4]
+Le \textbf{poids} (\texttt{weight}) d'une particule est un facteur multiplicatif utilisé pour :
+
+\begin{enumerate}
+    \item \textbf{Simulation forward standard} : Poids = 1 (chaque particule compte également)
+    
+    \item \textbf{Biasing (importance sampling)} : Poids ajusté pour favoriser certaines régions
+    
+    \item \textbf{Méthode adjointe (reverse computing)} : Poids représente la contribution au flux adjoint
+\end{enumerate}
+
+La fluence physique finale est obtenue par :
+\begin{equation}
+\Phi(k, m) = \frac{\sum_{\text{particules}} w_i}{\Delta\Omega \cdot N_{\text{primaires}}}
+\end{equation}
+où $\Delta\Omega$ est l'angle solide du patch.
+\end{physicsbox}
+
+% ==============================================================================
+\section{Diagramme de flux}
+% ==============================================================================
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    node distance=1cm,
+    start/.style={rectangle, rounded corners, draw=black, thick, fill=green!20, minimum width=3cm, minimum height=0.8cm, align=center},
+    process/.style={rectangle, draw=black, thick, fill=blue!15, minimum width=5cm, minimum height=0.8cm, align=center},
+    decision/.style={diamond, draw=black, thick, fill=orange!20, minimum width=2cm, aspect=2.5, align=center},
+    stop/.style={rectangle, rounded corners, draw=black, thick, fill=red!20, minimum width=2cm, minimum height=0.8cm, align=center},
+    arrow/.style={->, thick, >=stealth}
+]
+
+% Nodes
+\node[start] (entry) {Entrée : G4Step* step};
+\node[process, below=of entry] (pre) {pre = step->GetPreStepPoint()};
+\node[process, below=of pre] (lv) {lv = GetLogicalVolume()};
+\node[decision, below=of lv] (checklv) {lv != null ?};
+\node[decision, below=of checklv] (checkname) {lv == "ShellLV" ?};
+\node[process, below=of checkname] (pos) {x = GetPosition()\\r = x.mag()};
+\node[decision, below=of pos] (checkr) {r > 0 ?};
+\node[process, below=of checkr] (angles) {$\theta$ = acos(z/r)\\$\phi$ = atan2(y, x)};
+\node[process, below=of angles] (index) {IndexOf($\theta$, $\phi$) $\rightarrow$ (k, m)};
+\node[process, below=of index] (accum) {F[k][m] += weight};
+\node[stop, below=of accum] (end) {Fin};
+
+% Return nodes
+\node[stop, right=3cm of checklv] (ret1) {return};
+\node[stop, right=3cm of checkname] (ret2) {return};
+\node[stop, right=3cm of checkr] (ret3) {return};
+
+% Arrows
+\draw[arrow] (entry) -- (pre);
+\draw[arrow] (pre) -- (lv);
+\draw[arrow] (lv) -- (checklv);
+\draw[arrow] (checklv) -- node[left] {Oui} (checkname);
+\draw[arrow] (checklv) -- node[above] {Non} (ret1);
+\draw[arrow] (checkname) -- node[left] {Oui} (pos);
+\draw[arrow] (checkname) -- node[above] {Non} (ret2);
+\draw[arrow] (pos) -- (checkr);
+\draw[arrow] (checkr) -- node[left] {Oui} (angles);
+\draw[arrow] (checkr) -- node[above] {Non} (ret3);
+\draw[arrow] (angles) -- (index);
+\draw[arrow] (index) -- (accum);
+\draw[arrow] (accum) -- (end);
+
+\end{tikzpicture}
+\caption{Diagramme de flux de \texttt{UserSteppingAction}}
+\label{fig:flowchart}
+\end{figure}
+
+% ==============================================================================
+\section{Analyse de performance}
+% ==============================================================================
+
+\subsection{Fréquence d'appel}
+
+\begin{warningbox}[Criticité de la performance]
+Cette méthode est appelée à \textbf{chaque pas} de simulation. Pour une simulation typique :
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Paramètre} & \textbf{Valeur typique} \\
+\midrule
+Événements primaires & $10^6$ \\
+Pas par primaire & $\sim 100$ \\
+Secondaires par événement & $\sim 10$ \\
+\midrule
+\textbf{Total d'appels} & $\sim 10^9$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Même une micro-optimisation de 1 ns par appel économise $\sim 1$ seconde de temps total.
+\end{warningbox}
+
+\subsection{Points d'optimisation actuels}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{5cm}p{3cm}p{5.5cm}@{}}
+\toprule
+\textbf{Opération} & \textbf{Coût relatif} & \textbf{Commentaire} \\
+\midrule
+\texttt{GetName() != "ShellLV"} & Élevé & Comparaison de chaînes \\
+\texttt{std::acos}, \texttt{std::atan2} & Moyen & Fonctions transcendantes \\
+\texttt{fRun->GetPatch()} & Faible & Indirection de pointeur \\
+\texttt{F[k][m] += weight} & Très faible & Accès mémoire + addition \\
+\bottomrule
+\end{tabular}
+\caption{Coût relatif des opérations}
+\end{table}
+
+\subsection{Optimisations possibles}
+
+\begin{lstlisting}[caption={Version optimisée de UserSteppingAction}]
+void SteppingAction::UserSteppingAction(const G4Step* step)
+{
+  // Optimisation 1 : Cache du volume cible
+  static const G4LogicalVolume* targetLV = nullptr;
+  if (!targetLV) {
+    // Initialisation paresseuse (une seule fois)
+    targetLV = G4LogicalVolumeStore::GetInstance()
+                 ->GetVolume("ShellLV");
+  }
+  
+  const auto* pre = step->GetPreStepPoint();
+  const auto* lv = pre->GetTouchableHandle()
+                      ->GetVolume()->GetLogicalVolume();
+  
+  // Optimisation 2 : Comparaison de pointeurs
+  if (lv != targetLV) return;
+  
+  // Optimisation 3 : Eviter l'appel a mag() si possible
+  const G4ThreeVector& x = pre->GetPosition();
+  const double r2 = x.mag2();  // Evite une racine carree
+  if (r2 <= 0.) return;
+  const double r = std::sqrt(r2);
+  
+  // Suite identique...
+  const double th = std::acos(x.z()/r);
+  double ph = std::atan2(x.y(), x.x());
+  if (ph < 0) ph += 2.0*M_PI;
+  
+  // Optimisation 4 : Cache du pointeur PatchGrid
+  int k, m;
+  fPatch->IndexOf(th, ph, k, m);  // fPatch stocke en membre
+  
+  fFluence[k][m] += pre->GetWeight();  // Acces direct
+}
+\end{lstlisting}
+
+% ==============================================================================
+\section{Améliorations suggérées}
+% ==============================================================================
+
+\subsection{Suppression de l'inclusion inutile}
+
+\begin{lstlisting}[numbers=none]
+// Retirer cette ligne :
+// #include "DetectorConstruction.hh"
+\end{lstlisting}
+
+\subsection{Cache des pointeurs fréquemment utilisés}
+
+Modifier la classe pour stocker des caches :
+
+\begin{lstlisting}[caption={Membres additionnels pour le cache}]
+class SteppingAction : public G4UserSteppingAction {
+private:
+  RunAction* fRun = nullptr;
+  PatchGrid* fPatch = nullptr;              // Cache
+  std::vector<std::vector<double>>* fFluence = nullptr; // Cache
+  const G4LogicalVolume* fShellLV = nullptr; // Cache
+  
+public:
+  void Initialize() {
+    fPatch = fRun->GetPatch();
+    fFluence = &(fRun->Fluence());
+    fShellLV = G4LogicalVolumeStore::GetInstance()
+                 ->GetVolume("ShellLV");
+  }
+};
+\end{lstlisting}
+
+\subsection{Vérifications de robustesse}
+
+\begin{lstlisting}[caption={Ajout de vérifications}]
+void SteppingAction::UserSteppingAction(const G4Step* step)
+{
+  // Verification du pointeur step
+  if (!step) return;
+  
+  const auto* pre = step->GetPreStepPoint();
+  if (!pre) return;
+  
+  // Verification du touchable
+  auto touchable = pre->GetTouchableHandle();
+  if (!touchable || !touchable->GetVolume()) return;
+  
+  // Suite...
+}
+\end{lstlisting}
+
+\subsection{Support du multi-threading}
+
+Pour utilisation avec \texttt{G4MTRunManager} :
+
+\begin{lstlisting}[caption={Version thread-safe}]
+#include <mutex>
+
+class SteppingAction : public G4UserSteppingAction {
+private:
+  static std::mutex fMutex;  // Protection pour acces concurrent
+  
+  void AccumulateFluence(int k, int m, double weight) {
+    std::lock_guard<std::mutex> lock(fMutex);
+    fRun->Fluence()[k][m] += weight;
+  }
+};
+\end{lstlisting}
+
+\begin{notebox}[Alternative sans mutex]
+Dans Geant4 multi-thread, chaque thread a sa propre instance de \texttt{RunAction}. L'accumulation locale est automatiquement fusionnée via \texttt{Merge()} en fin de run, sans besoin de mutex.
+\end{notebox}
+
+% ==============================================================================
+\section{Résumé}
+% ==============================================================================
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}p{4cm}p{9.5cm}@{}}
+\toprule
+\textbf{Aspect} & \textbf{Description} \\
+\midrule
+Fichier & \texttt{SteppingAction.cc} \\
+Lignes de code & 25 (hors commentaires) \\
+Méthode principale & \texttt{UserSteppingAction(const G4Step*)} \\
+Rôle & Scoring de fluence sur patchs sphériques \\
+Algorithme & Conversion cartésien $\rightarrow$ sphérique $\rightarrow$ indices \\
+Volume cible & \texttt{"ShellLV"} (coquille sphérique) \\
+Criticité performance & Très haute ($\sim 10^9$ appels) \\
+Poids utilisé & \texttt{pre->GetWeight()} \\
+\bottomrule
+\end{tabular}
+\caption{Résumé des caractéristiques de \texttt{SteppingAction.cc}}
+\end{table}
+
+% ==============================================================================
+\section{Annexe : Formules mathématiques complètes}
+% ==============================================================================
+
+\subsection{Conversion de coordonnées}
+
+\begin{align}
+\text{Cartésien} \rightarrow \text{Sphérique} : \quad
+\begin{cases}
+r = \sqrt{x^2 + y^2 + z^2} \\[0.5em]
+\theta = \arccos\left(\dfrac{z}{r}\right) \\[0.5em]
+\phi = \text{atan2}(y, x) + \begin{cases} 2\pi & \text{si } \phi < 0 \\ 0 & \text{sinon} \end{cases}
+\end{cases}
+\end{align}
+
+\subsection{Indexation des patchs}
+
+\begin{align}
+k &= \left\lfloor \frac{1 - \cos\theta}{2} \cdot N_\theta \right\rfloor \in [0, N_\theta - 1] \\[0.5em]
+m &= \left\lfloor \frac{\phi}{2\pi} \cdot N_\phi \right\rfloor \in [0, N_\phi - 1]
+\end{align}
+
+\subsection{Angle solide d'un patch}
+
+\begin{equation}
+\Delta\Omega = \frac{4\pi}{N_\theta \cdot N_\phi} = \frac{4\pi}{36 \times 72} \approx 4.83 \times 10^{-3} \text{ sr}
+\end{equation}
+
+\subsection{Fluence physique}
+
+\begin{equation}
+\Phi_{k,m} = \frac{1}{A_{k,m}} \sum_{i \in \text{patch}(k,m)} w_i = \frac{\sum w_i}{R^2 \cdot \Delta\Omega}
+\end{equation}
+
+où $A_{k,m} = R^2 \cdot \Delta\Omega$ est l'aire du patch sur la sphère de rayon $R$.
+
+\end{document}

@@ -1,0 +1,152 @@
+
+\documentclass[a4paper,11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\geometry{margin=2cm}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{gray!5},
+  frame=single,
+  breaklines=true
+}
+
+\title{Exécution maître / workers et gestion des ntuples et compteurs en Geant4}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section*{1. Ce qui s’exécute où}
+
+\textbf{Maître (thread maître, MT uniquement)} :
+\begin{itemize}
+  \item \texttt{ActionInitialization::BuildForMaster()}.
+  \item \texttt{RunAction} (callbacks maître) : \texttt{BeginOfRunAction()} et \texttt{EndOfRunAction()}.
+  \item Aucun événement, track ou step n’est traité ici.
+  \item Sert à l’ouverture/fermeture de fichiers, au merge et à l’écriture finale des résultats.
+\end{itemize}
+
+\textbf{Workers (tous les threads ouvriers et le thread unique en séquentiel)} :
+\begin{itemize}
+  \item \texttt{ActionInitialization::Build()} : création des actions par thread.
+  \item \texttt{PrimaryGeneratorAction}, \texttt{RunAction}, \texttt{EventAction}, \texttt{SteppingAction}.
+  \item Ce sont eux qui génèrent, comptent et remplissent les ntuples.
+\end{itemize}
+
+\section*{2. Exemple 1 — Ntuples}
+
+\subsection*{Schéma}
+\begin{itemize}
+  \item \textbf{Booking} : dans le constructeur de \texttt{RunAction}.
+  \item \textbf{OpenFile} : dans \texttt{BeginOfRunAction()}.
+  \item \textbf{Remplissage} : dans \texttt{EventAction} ou \texttt{SteppingAction} (workers).
+  \item \textbf{Merge/Write/Close} : dans \texttt{EndOfRunAction()} du maître.
+\end{itemize}
+
+\subsection*{Code simplifié}
+
+\begin{lstlisting}[language=C++]
+class RunAction : public G4UserRunAction {
+public:
+  RunAction(bool isMaster) : fIsMaster(isMaster) {
+    auto man = G4AnalysisManager::Instance();
+    man->SetNtupleMerging(true);
+    man->CreateNtuple("nt", "Exemple");
+    man->CreateNtupleDColumn("Edep");
+    man->FinishNtuple();
+  }
+
+  void BeginOfRunAction(const G4Run*) override {
+    auto man = G4AnalysisManager::Instance();
+    man->OpenFile("sortie.root");
+  }
+
+  void EndOfRunAction(const G4Run*) override {
+    auto man = G4AnalysisManager::Instance();
+    if (fIsMaster) {
+      man->Write();
+      man->CloseFile();
+    }
+  }
+private:
+  const bool fIsMaster;
+};
+\end{lstlisting}
+
+\begin{lstlisting}[language=C++]
+void SteppingAction::UserSteppingAction(const G4Step* step) {
+  G4double edep = step->GetTotalEnergyDeposit();
+  if (edep <= 0.) return;
+
+  auto man = G4AnalysisManager::Instance();
+  man->FillNtupleDColumn(0, edep);
+  man->AddNtupleRow();
+}
+\end{lstlisting}
+
+\section*{3. Exemple 2 — Compteurs avec \texttt{G4Accumulable}}
+
+\subsection*{Principe}
+\begin{itemize}
+  \item Déclarer des \texttt{G4Accumulable} dans \texttt{RunAction}.
+  \item Enregistrer auprès du \texttt{G4AccumulableManager}.
+  \item Incrémenter depuis \texttt{EventAction} ou \texttt{SteppingAction}.
+  \item Fusionner dans \texttt{EndOfRunAction()} du maître.
+\end{itemize}
+
+\subsection*{Code simplifié}
+
+\begin{lstlisting}[language=C++]
+class RunAction : public G4UserRunAction {
+public:
+  RunAction(bool isMaster)
+  : fIsMaster(isMaster), fEdep(0.) {
+    auto* am = G4AccumulableManager::Instance();
+    am->RegisterAccumulable(fEdep);
+  }
+
+  void BeginOfRunAction(const G4Run*) override {
+    G4AccumulableManager::Instance()->Reset();
+  }
+
+  void EndOfRunAction(const G4Run*) override {
+    if (fIsMaster) {
+      G4AccumulableManager::Instance()->Merge();
+      G4cout << "Edep total = "
+             << fEdep.GetValue()/CLHEP::MeV << " MeV\n";
+    }
+  }
+
+  void AddEdep(G4double x) { fEdep += x; }
+
+private:
+  const bool fIsMaster;
+  G4Accumulable<G4double> fEdep;
+};
+\end{lstlisting}
+
+\begin{lstlisting}[language=C++]
+void SteppingAction::UserSteppingAction(const G4Step* step) {
+  G4double edep = step->GetTotalEnergyDeposit();
+  if (edep > 0.) { fRunAction->AddEdep(edep); }
+}
+\end{lstlisting}
+
+\section*{4. Règles d’or}
+
+\begin{itemize}
+  \item \textbf{Maître} : merge des accumulables, écriture/fermeture des fichiers.
+  \item \textbf{Workers} : génération, remplissage des ntuples et compteurs.
+  \item \textbf{Pointeurs entre actions} : injection de dépendances locales au thread.
+  \item \textbf{Sécurité MT} : pas de variables globales modifiables.
+\end{itemize}
+
+\end{document}

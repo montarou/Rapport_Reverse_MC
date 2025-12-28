@@ -1,0 +1,166 @@
+
+\documentclass[a4paper,11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\geometry{margin=2.2cm}
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{gray!5},
+  frame=single,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true
+}
+\title{Analyse détaillée de \texttt{ActionInitialization.cc} (Geant4, MT)}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section*{Code analysé}
+\begin{lstlisting}[language=C++]
+#include "ActionInitialization.hh"
+#include "PrimaryGeneratorAction.hh"
+#include "RunAction.hh"
+#include "EventAction.hh"
+#include "SteppingAction.hh"
+
+void ActionInitialization::BuildForMaster() const
+{
+  SetUserAction(new RunAction());
+}
+
+void ActionInitialization::Build() const
+{
+  auto* runAction   = new RunAction();
+  SetUserAction(runAction);
+
+  auto* prim = new PrimaryGeneratorAction();
+  SetUserAction(prim);
+
+  auto* eventAction = new EventAction(runAction);
+  SetUserAction(eventAction);
+
+  auto* stepAction = new SteppingAction(runAction);
+  SetUserAction(stepAction);
+}
+\end{lstlisting}
+
+\section{Vue d'ensemble}
+Ce fichier implémente l'initialisation des \emph{user actions} Geant4. Il distingue:
+\begin{itemize}
+  \item \textbf{BuildForMaster()} : appelé une seule fois dans le \textbf{thread maître} en mode multithread (MT).
+  \item \textbf{Build()} : appelé dans chaque \textbf{thread worker} (et en mode séquentiel).
+\end{itemize}
+Chaque appel enregistre les actions via \texttt{SetUserAction(...)}, qui transfère la propriété des objets au \emph{run manager}.
+
+\section{Comportement MT et cycle de vie}
+\subsection*{Thread maître}
+\begin{itemize}
+  \item \texttt{BuildForMaster()} enregistre uniquement un \texttt{RunAction}. C'est cohérent: le maître ne traite ni événements ni steps.
+  \item Typiquement, ce \texttt{RunAction} doit s'occuper de la \textbf{finalisation globale} (merge d'accumulables, écriture/fermeture des fichiers d'analyse).
+\end{itemize}
+
+\subsection*{Threads workers}
+\begin{itemize}
+  \item \texttt{Build()} crée une pile d'actions \emph{thread-local}: \texttt{RunAction}, \texttt{PrimaryGeneratorAction}, \texttt{EventAction}, \texttt{SteppingAction}.
+  \item Chaque worker possède ses \textbf{propres instances}. Il n'y a pas de partage implicite entre threads.
+  \item Les callbacks se déroulent comme suit: génération primaire (\texttt{PrimaryGeneratorAction}), logique par-événement (\texttt{EventAction}), logique par-step (\texttt{SteppingAction}).
+\end{itemize}
+
+\section{Injection de dépendances et propriété mémoire}
+\begin{itemize}
+  \item \texttt{EventAction} reçoit un pointeur vers \texttt{RunAction} (\texttt{EventAction(runAction)}): modèle classique pour pousser des statistiques d'événement vers un accumulateur de run.
+  \item \texttt{SteppingAction} reçoit aussi \texttt{RunAction}. Fréquent, mais parfois on préfère passer \texttt{EventAction} si l'accumulation est par-événement.
+  \item Les objets sont créés via \texttt{new} car le framework prend la \textbf{propriété} via \texttt{SetUserAction}. Aucun \texttt{delete} à faire ici.
+\end{itemize}
+
+\section{Remplissage d'ntuples et compteurs (pattern recommandé)}
+\subsection*{Ntuples (\texttt{G4AnalysisManager})}
+\begin{enumerate}
+  \item \textbf{Booking} (création des colonnes) dans le \textbf{constructeur} de \texttt{RunAction}.
+  \item \textbf{OpenFile} dans \texttt{BeginOfRunAction()} (workers et/ou maître selon la stratégie).
+  \item \textbf{Fill/AddRow} dans \texttt{EventAction}/\texttt{SteppingAction} \textbf{(workers)}.
+  \item \textbf{Write/Close} dans \texttt{EndOfRunAction()} \textbf{du maître} si \texttt{SetNtupleMerging(true)}.
+\end{enumerate}
+
+\subsection*{Compteurs (\texttt{G4Accumulable})}
+\begin{enumerate}
+  \item Déclarer des \texttt{G4Accumulable<T>} dans \texttt{RunAction} et les enregistrer dans \texttt{G4AccumulableManager}.
+  \item \texttt{Reset()} en \texttt{BeginOfRunAction()} (workers).
+  \item Incrémenter depuis \texttt{EventAction}/\texttt{SteppingAction} (workers).
+  \item \texttt{Merge()} en \texttt{EndOfRunAction()} (maître), puis lecture de la valeur globale.
+\end{enumerate}
+
+\section{Forces du code}
+\begin{itemize}
+  \item \textbf{Séparation maître/worker} correcte: pas de générateur ni d'actions événementielles côté maître.
+  \item \textbf{Dépendances explicites}: \texttt{EventAction} et \texttt{SteppingAction} reçoivent un accès à \texttt{RunAction}.
+  \item \textbf{Ordre d'enregistrement} logique: \texttt{RunAction} $\rightarrow$ \texttt{Primary} $\rightarrow$ \texttt{Event} $\rightarrow$ \texttt{Stepping}.
+\end{itemize}
+
+\section{Axes d'amélioration}
+\subsection*{RunAction maître vs worker}
+Le même type \texttt{RunAction} est instancié côté maître et worker. Souvent, on souhaite des comportements distincts:
+\begin{itemize}
+  \item \textbf{Workers}: accumulation locale, pas d'écriture finale.
+  \item \textbf{Maître}: merge, écriture et fermeture des fichiers.
+\end{itemize}
+Trois approches possibles:
+\begin{enumerate}
+  \item Paramètre \texttt{RunAction(bool isMaster)} et branches le comportement.
+  \item Deux classes: \texttt{MasterRunAction} et \texttt{WorkerRunAction}.
+  \item Détection interne: \texttt{G4Threading::IsMasterThread()}.
+\end{enumerate}
+
+\subsection*{Quel pointeur passer à \texttt{SteppingAction}?}
+Si la logique est par-événement (accumulation puis flush en \texttt{EndOfEventAction}), passer \texttt{EventAction*} à \texttt{SteppingAction} est souvent plus cohérent. Garder \texttt{RunAction*} se justifie si l'on tient des compteurs globaux de run (thread-local puis fusion).
+
+\subsection*{Robustesse E/S et fusion}
+Avec \texttt{G4AnalysisManager}:
+\begin{itemize}
+  \item Activer \texttt{SetNtupleMerging(true)} en MT.
+  \item Éviter d'ouvrir/fermer le même fichier depuis tous les threads sans merging.
+  \item Centraliser l'écriture finale (\texttt{Write/Close}) côté maître.
+\end{itemize}
+
+\section{Version annotée (exemple robuste)}
+\begin{lstlisting}[language=C++]
+void ActionInitialization::BuildForMaster() const {
+  // Run d'agrégation/finalisation.
+  SetUserAction(new RunAction(/*isMaster=*/true));
+}
+
+void ActionInitialization::Build() const {
+  // Instances thread-local:
+  auto* runAction = new RunAction(/*isMaster=*/false);
+  SetUserAction(runAction);
+
+  SetUserAction(new PrimaryGeneratorAction());
+
+  auto* eventAction = new EventAction(runAction);
+  SetUserAction(eventAction);
+
+  // Souvent, SteppingAction a besoin d'EventAction (granularité événement).
+  SetUserAction(new SteppingAction(eventAction));
+}
+\end{lstlisting}
+
+\section{Checklist MT}
+\begin{itemize}
+  \item Pas de variables globales modifiables partagées entre threads.
+  \item Utiliser \texttt{G4Accumulable} pour les agrégations globales.
+  \item Merge (\texttt{G4AccumulableManager::Merge()}) et écriture finale côté maître.
+  \item Conserver la séparation des responsabilités: run/event/step.
+\end{itemize}
+
+\section{Conclusion}
+Le fichier \texttt{ActionInitialization.cc} est structurellement correct pour le MT: il enregistre la bonne famille d'actions de part et d'autre. Pour une production robuste, on distinguera explicitement les rôles maître/worker dans \texttt{RunAction} et on alignera les dépendances de \texttt{SteppingAction} avec la granularité réelle (événement vs run), tout en respectant les patterns de fusion et d'écriture finale côté maître.
+\end{document}

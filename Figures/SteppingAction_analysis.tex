@@ -1,0 +1,181 @@
+
+\documentclass[a4paper,11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\geometry{margin=2.2cm}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{gray!5},
+  frame=single,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true
+}
+
+\title{Analyse détaillée de \texttt{SteppingAction.hh} et \texttt{SteppingAction.cc} (Geant4, MT)}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section*{Fichiers analysés}
+
+\subsection*{\texttt{SteppingAction.hh}}
+\begin{lstlisting}[language=C++]
+#pragma once
+#include "G4UserSteppingAction.hh"
+class RunAction;
+
+class SteppingAction : public G4UserSteppingAction {
+public:
+  explicit SteppingAction(RunAction* run) : fRun(run) {}
+  ~SteppingAction() override = default;
+  void UserSteppingAction(const G4Step* step) override;
+
+private:
+  RunAction* fRun = nullptr;
+};
+\end{lstlisting}
+
+\subsection*{\texttt{SteppingAction.cc}}
+\begin{lstlisting}[language=C++]
+#include "SteppingAction.hh"
+#include "RunAction.hh"
+#include "Sampling/PatchGrid.hh"
+#include "DetectorConstruction.hh"
+
+#include "G4Step.hh"
+#include "G4LogicalVolume.hh"
+#include "G4VPhysicalVolume.hh"
+#include "G4SystemOfUnits.hh"
+
+void SteppingAction::UserSteppingAction(const G4Step* step)
+{
+  // Filtre : on ne score que les pas FAITS dans la coquille
+  const auto* pre = step->GetPreStepPoint();
+  const auto* lv  = pre->GetTouchableHandle()->GetVolume()->GetLogicalVolume();
+  if (!lv) return;
+
+  // Identifie la coquille par son nom
+  if (lv->GetName() != "ShellLV") return;
+
+  // Coordonnées sphériques par rapport à l'origine (centre microsphère)
+  const auto x = pre->GetPosition();       // mm
+  const double r  = x.mag();
+  if (r <= 0.) return;
+
+  const double th = std::acos(x.z()/r);    // [0,pi]
+  double ph = std::atan2(x.y(), x.x());    // [-pi,pi]
+  if (ph < 0) ph += 2.0*M_PI;              // [0,2pi)
+
+  int k, m;
+  auto* grid = fRun->GetPatch();
+  grid->IndexOf(th, ph, k, m);
+
+  // Ajoute le poids (1 en forward ; poids adjoint sinon)
+  auto& F = fRun->Fluence();
+  F[k][m] += pre->GetWeight();
+}
+\end{lstlisting}
+
+\section{Rôle et positionnement dans l'architecture}
+\texttt{SteppingAction} implémente la logique \emph{par step}. Elle est appelée pour chaque pas de transport dans les threads workers (et en séquentiel). Ici, elle sert à \textbf{scorer la fluence angulaire} sur une \emph{coquille sphérique} en projetant chaque pas situé dans la coquille sur une grille angulaire \texttt{PatchGrid} indexée par $(k,m)$ qui discrétise $(\theta,\varphi)$. L'accumulation est stockée dans une structure accessible via \texttt{RunAction::Fluence()} (thread-local en MT).
+
+\section{Chemin d'exécution}
+\begin{enumerate}
+  \item \textbf{Filtre volumique} : on récupère le \texttt{PreStepPoint} et son volume logique courant; on ne garde que les pas dont le LV s'appelle \texttt{"ShellLV"}. Cela restreint le scoring à l'intérieur de la coquille.
+  \item \textbf{Coordonnées sphériques} : depuis la position \texttt{x} (en mm), on calcule $r=|x|$, $\theta=\arccos(z/r)\in[0,\pi]$, $\varphi=\mathrm{atan2}(y,x)\in[-\pi,\pi]$ puis on renormalise $\varphi\in[0,2\pi)$.
+  \item \textbf{Binning angulaire} : on demande à \texttt{PatchGrid::IndexOf(th,ph,k,m)} les indices de la case.
+  \item \textbf{Accumulation pondérée} : on ajoute \texttt{pre->GetWeight()} dans \texttt{F[k][m]}. En forward, le poids vaut 1; en adjoint, ce peut être un poids biaisé.
+\end{enumerate}
+
+\section{Multithread (MT) et sûreté}
+\begin{itemize}
+  \item \textbf{Thread-local} : Chaque worker possède sa propre instance de \texttt{RunAction}, donc le tableau \texttt{Fluence()} et la grille \texttt{PatchGrid} sont \emph{non partagés}. \textbf{Aucun verrou n'est nécessaire}.
+  \item \textbf{Pointeur injecté} : \texttt{fRun} est fourni par \texttt{ActionInitialization::Build()} (injection de dépendance). Il référence la \texttt{RunAction} du \emph{même thread}.
+  \item \textbf{Reproductibilité} : Éviter tout état global modifiable; \texttt{GetWeight()} est lu sur le step courant.
+\end{itemize}
+
+\section{Remarques techniques et unités}
+\begin{itemize}
+  \item \textbf{Unités} : \texttt{GetPosition()} renvoie une position en unités Geant4 (ici commenté \og mm\fg{}). Comme on utilise des ratios (\(z/r\)), les unités s'annulent: pas de conversion requise pour les angles.
+  \item \textbf{Origine des coordonnées} : on calcule les angles par rapport à \texttt{(0,0,0)}. Cela suppose que le \textbf{centre de la microsphère} soit à l'origine. Si la sphère est déplacée (\(z \neq 0\) dans la géométrie), il faudra \textbf{soustraire le centre} avant de calculer \(\theta,\varphi\) (voir \S~\ref{sec:centre}).
+  \item \textbf{Étapes traversantes} : en se basant sur \texttt{PreStepPoint}, on ne compte le pas que s'il \emph{commence} dans la coquille. Un pas ``entrant'' depuis l'extérieur sera compté à l'instant où il entre (point \emph{post} du step précédent). Si l'on souhaitait attraper les pas \emph{qui traversent} la coquille même si le \texttt{pre} est dehors, on devrait analyser aussi \texttt{PostStepPoint} et les statuts de limite.
+\end{itemize}
+
+\section{Fragilités potentielles et garde-fous}
+\subsection*{1) Identification par nom de LV}
+S'appuyer sur \texttt{lv->GetName() == "ShellLV"} est \textbf{fragile} (renommage, doublons). Alternatives robustes :
+\begin{itemize}
+  \item récupérer un \textbf{pointeur} vers la logique de la coquille (\texttt{DetectorConstruction::GetShellLV()}) au démarrage (par le \texttt{RunAction} ou via \texttt{G4LogicalVolumeStore}) et le comparer par \emph{adresse} ;
+  \item attacher un \texttt{G4VSensitiveDetector} à la coquille et scorer via les hits;
+  \item utiliser un \texttt{G4Region} dédiée.
+\end{itemize}
+
+\subsection*{2) Null checks et bornes}
+\begin{itemize}
+  \item Vérifier que \texttt{pre}, \texttt{GetTouchableHandle()}, \texttt{GetVolume()} et \texttt{GetLogicalVolume()} ne sont pas nuls (le code teste déjà \texttt{lv}).
+  \item Vérifier que \texttt{grid} n'est pas nul et que \texttt{IndexOf} retourne des indices valides \([0..K),[0..M)\) avant d'accéder à \texttt{F[k][m]}.
+\end{itemize}
+
+\subsection*{3) Centre de la sphère}\label{sec:centre}
+Si dans la géométrie, le centre de la microsphère est à \(z=z_\mathrm{sph}\neq 0\), il faut corriger:
+\begin{lstlisting}[language=C++]
+const auto xg = pre->GetPosition();          // position globale
+const G4ThreeVector c(0., 0., zSphere);      // centre sphère (global)
+const auto x = xg - c;                        // position relative au centre
+\end{lstlisting}
+Pour éviter une dépendance directe aux paramètres géométriques dans \texttt{SteppingAction}, exposez le centre via une API de \texttt{RunAction} ou \texttt{DetectorConstruction}.
+
+\subsection*{4) Steps dans une coquille très mince}
+Pour des coquilles micrométriques, un pas peut sauter la coque selon la longueur de step. Réduire la step max dans la région (~\texttt{G4UserLimits} ou coupes de production) ou envisager un \emph{surface scorer}.
+
+\section{Qualité de code et inclusions}
+\begin{itemize}
+  \item \texttt{\#include "DetectorConstruction.hh"} n'est pas utilisé dans la fonction présentée; à enlever si inutile.
+  \item Inclure \texttt{<cmath>} pour \(M\_PI\) selon le compilateur, ou définir \(2\pi\) via \texttt{CLHEP::twopi}.
+  \item Préférer une garde contre \(\,r \approx 0\,\) avec un \(\epsilon\) pour éviter les divisions numériques instables.
+\end{itemize}
+
+\section{Exemple de version plus robuste}
+\begin{lstlisting}[language=C++]
+void SteppingAction::UserSteppingAction(const G4Step* step) {
+  const auto* pre = step->GetPreStepPoint();
+  if (!pre) return;
+  const auto* touch = pre->GetTouchableHandle();
+  if (!touch) return;
+  const auto* pv = touch->GetVolume();        if (!pv) return;
+  const auto* lv = pv->GetLogicalVolume();    if (!lv) return;
+
+  // Comparaison par adresse (pointeur) plutôt que par nom
+  if (lv != fRun->ShellLV()) return;
+
+  const auto xg = pre->GetPosition();
+  const auto x  = xg - fRun->SphereCenter();  // relatif au centre
+  const double r = x.mag();
+  if (r < 1e-12*mm) return;
+
+  const double th = std::acos(x.z()/r);
+  double ph = std::atan2(x.y(), x.x());
+  if (ph < 0) ph += CLHEP::twopi;
+
+  int k, m;
+  auto* grid = fRun->GetPatch();  if (!grid) return;
+  if (!grid->IndexOf(th, ph, k, m)) return; // supposant un bool de succès
+
+  auto& F = fRun->Fluence();
+  F[k][m] += pre->GetWeight();
+}
+\end{lstlisting}
+
+\section{Conclusion}
+Cette \texttt{SteppingAction} met en œuvre un \textbf{scoring angulaire localisé} à une coquille. En MT, l'injection de \texttt{RunAction*} garantit que les accumulations sont \emph{thread-local}. Les améliorations clés concernent la robustesse de l'identification du volume, la prise en compte d'un centre de sphère décalé, et les contrôles de bornes/validité sur la grille et les indices.
+\end{document}

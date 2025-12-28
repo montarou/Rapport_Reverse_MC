@@ -1,0 +1,168 @@
+
+\documentclass[a4paper,11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\geometry{margin=2.2cm}
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{gray!5},
+  frame=single,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true
+}
+\title{Analyse détaillée de \texttt{DetectorConstruction.cc} (Geant4)}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section*{Code analysé}
+\begin{lstlisting}[language=C++]
+#include "DetectorConstruction.hh"
+#include "G4NistManager.hh"
+#include "G4Material.hh"
+#include "G4Box.hh"
+#include "G4Sphere.hh"
+#include "G4Tubs.hh"
+#include "G4LogicalVolume.hh"
+#include "G4PVPlacement.hh"
+#include "G4SystemOfUnits.hh"
+#include "G4VisAttributes.hh"
+#include "G4Colour.hh"
+
+G4VPhysicalVolume* DetectorConstruction::Construct()
+{
+  auto* nist = G4NistManager::Instance();
+  auto* water    = nist->FindOrBuildMaterial("G4_WATER");
+  auto* vacuum   = nist->FindOrBuildMaterial("G4_Galactic"); // vide (pour World et compteurs)
+
+  // ===================== World (vide) =====================
+  const double worldXY = 30*cm;
+  const double worldZ  = 30*cm;
+  auto* solidWorld = new G4Box("World", worldXY, worldXY, worldZ);
+  auto* logicWorld = new G4LogicalVolume(solidWorld, vacuum, "WorldLV");
+  auto* physWorld  = new G4PVPlacement(nullptr, {}, logicWorld, "WorldPV", nullptr, false, 0);
+
+  // ===================== Cylindre d'eau =====================
+  const G4double R_cyl   = kCylRadius_cm*cm;                     // 2.5 cm
+  const G4double Hz_cyl  = 0.5*kCylThickness_mm*mm;              // demi-épaisseur = 2.5 mm
+  const G4double zFront  = kCylFront_z_cm*cm;                    // 10 cm
+  const G4double zCenter = zFront + Hz_cyl;                      // centre du cylindre
+
+  auto* solidCyl  = new G4Tubs("WaterCylSolid", 0., R_cyl, Hz_cyl, 0., 360*deg);
+  auto* logicCyl  = new G4LogicalVolume(solidCyl, water, "WaterCylLV");
+  new G4PVPlacement(nullptr, G4ThreeVector(0,0,zCenter), logicCyl, "WaterCylPV", logicWorld, false, 0);
+
+  // ===================== Microsphère + coquille (dans l'eau) =====================
+  const G4double R     = kR_um*um;            // 2.5 µm
+  const G4double delta = kDelta_um*um;        // 0.2 µm
+  const G4double Rin   = R - delta;
+
+  // Centre de la microsphère : 2 mm sous la surface d'entrée => z = 10 cm + 2 mm
+  const G4double zSphere = zFront + kSphereOffsetUnderSurface_mm*mm;
+
+  auto* solidSphere = new G4Sphere("MicroSphereSolid", 0., Rin, 0., 360*deg, 0., 180*deg);
+  auto* logicSphere = new G4LogicalVolume(solidSphere, water, "MicroSphereLV");
+  new G4PVPlacement(nullptr, G4ThreeVector(0,0,zSphere), logicSphere, "MicroSpherePV", logicWorld, false, 0);
+
+  auto* solidShell = new G4Sphere("ShellSolid", Rin, R, 0., 360*deg, 0., 180*deg);
+  fShellLV = new G4LogicalVolume(solidShell, water, "ShellLV");
+  new G4PVPlacement(nullptr, G4ThreeVector(0,0,zSphere), fShellLV, "ShellPV", logicWorld, false, 0);
+
+  // ===================== Plans de comptage (VIDE) =====================
+  // Plan #1 : à z = 1 cm, 5x5 cm, demi-épaisseur 0.5 mm
+  const G4double planeXY = kPlaneXY_cm*cm;            // demi-longueurs X=Y=2.5 cm ?
+  // Attention : G4Box prend des DEMI-longueurs → demi-X = demi-Y = 2.5 cm = 0.5*5 cm
+  const G4double halfXY  = 0.5*kPlaneXY_cm*cm;        // 2.5 cm
+  const G4double halfZ   = kPlaneHalf_mm*mm;          // 0.5 mm
+  auto* solidPlane = new G4Box("CounterSolid", halfXY, halfXY, halfZ);
+
+  // Plan 1 (z = +1 cm)
+  auto* logicPlane1 = new G4LogicalVolume(solidPlane, vacuum, "FrontCounterLV");
+  new G4PVPlacement(nullptr, G4ThreeVector(0,0,kPlane1_z_cm*cm), logicPlane1, "FrontCounterPV", logicWorld, false, 0);
+
+  // Plan 2 (z = 1 cm AVANT la surface d'entrée du cylindre => 9 cm)
+  auto* logicPlane2 = new G4LogicalVolume(solidPlane, vacuum, "PreWaterCounterLV");
+  const G4double zPlane2 = (kCylFront_z_cm - kPlane2Offset_cm)*cm; // 10cm - 1cm = 9cm
+  new G4PVPlacement(nullptr, G4ThreeVector(0,0,zPlane2), logicPlane2, "PreWaterCounterPV", logicWorld, false, 0);
+
+  // ===================== Visu =====================
+  // Eau
+  auto* visCyl = new G4VisAttributes(G4Colour(0.6,0.85,1.0,0.2));
+  visCyl->SetForceSolid(false);
+  logicCyl->SetVisAttributes(visCyl);
+
+  // Microsphère & coquille
+  logicSphere->SetVisAttributes(new G4VisAttributes(G4Colour(0.2,0.4,0.8,0.6)));
+  auto* visShell = new G4VisAttributes(G4Colour(0.8,0.2,0.2,0.3));
+  visShell->SetForceSolid(false);
+  fShellLV->SetVisAttributes(visShell);
+
+  // Compteurs (vides) visibles en filaire
+  auto* visPlane1 = new G4VisAttributes(G4Colour(0.0,0.8,0.0,0.6));
+  visPlane1->SetForceSolid(false);
+  logicPlane1->SetVisAttributes(visPlane1);
+
+  auto* visPlane2 = new G4VisAttributes(G4Colour(0.8,0.5,0.0,0.6));
+  visPlane2->SetForceSolid(false);
+  logicPlane2->SetVisAttributes(visPlane2);
+
+  return physWorld;
+}
+\end{lstlisting}
+
+\section{Matériaux et gestionnaire NIST}
+Les matériaux sont obtenus via \texttt{G4NistManager}. \texttt{G4\_WATER} pour le cylindre et la microsphère/coquille; \texttt{G4\_Galactic} pour le monde et les plans (vide). C'est cohérent pour des détecteurs de comptage ``transparents'' en amont.
+
+\section{Monde}
+Un \texttt{G4Box} de demi-longueurs $(30\,\mathrm{cm},30\,\mathrm{cm},30\,\mathrm{cm})$. Dimensions généreuses, limitant les pertes de particules par frontières. Le monde est en vide, logique pour éviter des interactions en dehors de la zone d'intérêt.
+
+\section{Cylindre d'eau}
+Rayon $R=2.5\,\mathrm{cm}$; épaisseur $L=5\,\mathrm{mm}$ (donc demi-longueur $L/2=2.5\,\mathrm{mm}$). La face d'entrée est fixée à $z=10\,\mathrm{cm}$; le centre est donc à $z=10\,\mathrm{cm}+2.5\,\mathrm{mm}$. L'usage de \texttt{G4Tubs} est approprié pour modéliser une ``lame d'eau''. Le placement se fait dans le monde.
+
+\section{Microsphère + coquille}
+Rayon externe $R=2.5\,\mu\mathrm{m}$, épaisseur de coquille $\delta=0.2\,\mu\mathrm{m}$, d'où $R_\mathrm{int}=2.3\,\mu\mathrm{m}$. Le centre est placé à $z=10\,\mathrm{cm}+2\,\mathrm{mm}$, c.-à-d. $2\,\mathrm{mm}$ sous la surface d'entrée de l'eau. Les solides sont des \texttt{G4Sphere}.
+
+\paragraph{Remarque importante (emboîtement / recouvrements).} Les volumes \texttt{MicroSpherePV} et \texttt{ShellPV} sont placés comme \emph{enfants du monde}, alors qu'ils sont destinés à être \emph{immergés dans le cylindre d'eau}. Cela crée un \textbf{recouvrement géométrique} (\emph{overlap}) entre la sphère et le cylindre si leurs volumes se recoupent spatialement. La pratique recommandée est de placer la microsphère et la coquille \textbf{comme filles de} \texttt{WaterCylLV} afin que leur environnement immédiat soit garanti en eau et que les frontières monde/eau ne se superposent pas localement.
+
+\section{Plans de comptage}
+Les plans sont modélisés par un \texttt{G4Box} de demi-largeur $2.5\,\mathrm{cm}$ et demi-épaisseur $0.5\,\mathrm{mm}$. Placements: $z=1\,\mathrm{cm}$ et $z=9\,\mathrm{cm}$ (soit $1\,\mathrm{cm}$ avant la surface à $10\,\mathrm{cm}$). Le matériau vide (\texttt{G4\_Galactic}) évite toute perturbation du faisceau.
+
+\section{Attributs de visualisation}
+Des couleurs et modes filaires sont définis pour distinguer l'eau, la microsphère/coquille et les plans. Le rendu est informatif; penser à libérer ce qui est alloué si l'on recycle les visAttributes entre runs (optionnel ici).
+
+\section{Unités et bonnes pratiques}
+\begin{itemize}
+  \item Utiliser systématiquement les unités CLHEP: \texttt{um}, \texttt{mm}, \texttt{cm}, \texttt{deg}.
+  \item Pour \texttt{G4Box}/\texttt{G4Tubs}/\texttt{G4Sphere}, bien fournir des \textbf{demi-dimensions} quand c'est requis.
+  \item Activer \texttt{checkOverlaps=true} sur les \texttt{G4PVPlacement} en phase de validation.
+  \item Nommer soigneusement LV/PV pour faciliter le débogage (store/visu).
+\end{itemize}
+
+\section{Améliorations suggérées}
+\begin{enumerate}
+  \item \textbf{Éviter les overlaps} : placer \texttt{MicroSpherePV} et \texttt{ShellPV} \emph{dans} \texttt{WaterCylLV}.
+  \item \textbf{Matériaux distincts} : si la coquille diffère de l'eau (p.\,ex. verre), lui attribuer un matériau dédié.
+  \item \textbf{Régions/coupes} : définir une \texttt{G4Region} pour la zone eau avec des coupes fines si nécessaire.
+  \item \textbf{Visibilité} : ajuster opacité/solid pour inspection (solide vs filaire).
+\end{enumerate}
+
+\section{Schéma (non à l'échelle)}
+La figure ci-dessous illustre la disposition 2D (plan $x$--$z$). Le rayon de la microsphère est \textbf{exagéré} pour visibilité.
+\begin{center}
+\includegraphics[width=0.85\linewidth]{geant4_geometry_schematic.png}
+\end{center}
+
+\section{Conclusion}
+Le fichier \texttt{DetectorConstruction.cc} définit un monde vide, un cylindre d'eau en entrée à $z=10$~cm, une microsphère avec coquille à $z=10.2$~cm, et deux plans de comptage à $z=1$~cm et $z=9$~cm. Le point d'attention principal est l'\textbf{emboîtement} des volumes: pour garantir l'absence de recouvrements et un milieu ambiant correct, placer les volumes de la sphère et de la coquille comme \emph{filles} du cylindre d'eau plutôt que du monde.
+
+\end{document}

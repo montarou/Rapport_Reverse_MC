@@ -1,0 +1,148 @@
+
+\documentclass[a4paper,11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\geometry{margin=2.2cm}
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{gray!5},
+  frame=single,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true
+}
+\title{Analyse détaillée de \texttt{detectorConstruction.hh} (Geant4)}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section*{En-tête analysé}
+\begin{lstlisting}[language=C++]
+#include "G4VUserDetectorConstruction.hh"
+class G4LogicalVolume;
+class G4VPhysicalVolume;
+
+class DetectorConstruction : public G4VUserDetectorConstruction {
+public:
+  DetectorConstruction() = default;
+  ~DetectorConstruction() override = default;
+  G4VPhysicalVolume* Construct() override;
+
+  // Accès au LV de la coquille (scoring existant)
+  G4LogicalVolume* GetShellLV() const { return fShellLV; }
+
+  // Paramètres microsphère/coquille (µm)
+  static constexpr double kR_um     = 2.5;   // rayon microsphère
+  static constexpr double kDelta_um = 0.2;   // épaisseur coquille
+
+  // Paramètres cylindre d'eau
+  static constexpr double kCylRadius_cm    = 2.5;  // rayon [cm]
+  static constexpr double kCylThickness_mm = 5.0;  // profondeur (épaisseur le long de z) [mm]
+  static constexpr double kCylFront_z_cm   = 10.0; // face d'entrée à z=+10 cm
+
+  // Placement de la microsphère
+  static constexpr double kSphereOffsetUnderSurface_mm = 2.0; // 2 mm sous la surface d'entrée
+
+  // Plans de comptage (vide)
+  static constexpr double kPlaneXY_cm      = 5.0;   // largeur/hauteur (carré 5x5 cm)
+  static constexpr double kPlaneHalf_mm    = 0.5;   // demi-épaisseur (0.5 mm)
+  static constexpr double kPlane1_z_cm     = 1.0;   // plan 1 à z=+1 cm
+  static constexpr double kPlane2Offset_cm = 1.0;   // plan 2 à 1 cm AVANT la surface d'eau -> z = 10cm - 1cm = 9cm
+
+private:
+  G4LogicalVolume* fShellLV = nullptr; // logique de la coquille
+};
+\end{lstlisting}
+
+\section{Rôle global}
+Cette classe dérive de \texttt{G4VUserDetectorConstruction}. Elle fournit la géométrie au \emph{RunManager} via la méthode \texttt{Construct()}, et expose un accès à la \texttt{G4LogicalVolume} de la \emph{coquille} (pour y attacher un \emph{sensitive detector} ou un scoring).
+
+\section{Points clefs de conception}
+\subsection*{1. Interface et cycle de vie}
+\begin{itemize}
+  \item \textbf{\texttt{Construct()}} crée et retourne le volume physique mondial (\texttt{G4VPhysicalVolume*}). C'est là que seront définis matériaux, solides, LV, PV et placements.
+  \item \textbf{Constructeur/destructeur \texttt{= default}} : aucun état particulier géré ici.
+  \item \textbf{\texttt{GetShellLV()}} expose un pointeur \texttt{G4LogicalVolume*} vers la \emph{coquille}.
+\end{itemize}
+
+\subsection*{2. Constantes géométriques et unités}
+\begin{itemize}
+  \item Les constantes sont déclarées en \textbf{unités SI explicites} (\si{\micro\meter}, \si{\milli\meter}, \si{\centi\meter}).
+  \item \textbf{À faire dans \texttt{Construct()}} : convertir en unités Geant4 (CLHEP) via \texttt{\#include <G4SystemOfUnits.hh>}, p.\,ex.:
+\begin{lstlisting}[language=C++]
+using namespace CLHEP;
+const G4double r_core   = kR_um     * micrometer;
+const G4double t_shell  = kDelta_um * micrometer;
+const G4double cylR     = kCylRadius_cm    * cm;
+const G4double cylHL    = 0.5*kCylThickness_mm * mm; // demi-longueur le long de z
+const G4double z_front  = kCylFront_z_cm   * cm;
+const G4double z_sphere = z_front + kSphereOffsetUnderSurface_mm * mm;
+\end{lstlisting}
+  \item \textbf{Attention} : la longueur du cylindre d'eau est donnée par son \emph{épaisseur} le long de $z$: $L=\texttt{kCylThickness\_mm}$. Pour un \texttt{G4Tubs}, on utilisera la \emph{demi-longueur} $L/2$.
+\end{itemize}
+
+\subsection*{3. Topologie géométrique visée (implicite)}
+\begin{itemize}
+  \item \textbf{Monde} : boîte (p.\,ex. \texttt{G4Box}) suffisamment grande.
+  \item \textbf{Cylindre d'eau} : \texttt{G4Tubs} de rayon $R=\texttt{kCylRadius\_cm}$, demi-longueur $L/2=$ \texttt{kCylThickness\_mm}/2, \textbf{positionné} de sorte que \textbf{sa face d'entrée} est à $z=\texttt{kCylFront\_z\_cm}$. Donc son centre est à
+  \[ z_\text{centre eau} = z_\text{front} + \frac{L}{2}. \]
+  \item \textbf{Microsphère + coquille} : coque mince modélisée par \texttt{G4Sphere} avec $r_\text{int}=r_\text{coeur}$, $r_\text{ext}=r_\text{coeur}+t_\text{coque}$. Sa \textbf{position} le long de $z$ est ``$2$~mm sous la surface d'entrée'', c.-à-d.
+  \[ z_\text{centre sphère} = z_\text{front} + \Delta z, \quad \Delta z = \texttt{kSphereOffsetUnderSurface\_mm}. \]
+  \textit{Remarque} : si ``2 mm sous la surface'' signifie que la \textbf{surface externe} de la sphère est à $z_\text{front} + 2~\mathrm{mm}$, alors on décalerait le centre de $2~\mathrm{mm} + r_\text{ext}$. Ici, vu $r\sim2.5~\mu\mathrm{m}\ll2~\mathrm{mm}$, l'ambiguïté est négligeable.
+  \item \textbf{Plans de comptage} (vide/\texttt{G4\_Galactic}) : carrés \texttt{G4Box} de demi-largeur $=\texttt{kPlaneXY\_cm}/2$ et demi-épaisseur $=\texttt{kPlaneHalf\_mm}$, centrés à
+  \[ z_\text{plan1} = \texttt{kPlane1\_z\_cm}, \qquad
+     z_\text{plan2} = \texttt{kCylFront\_z\_cm} - \texttt{kPlane2Offset\_cm}. \]
+  Avec les valeurs données : $z_\text{plan2}=9~\mathrm{cm}$.
+\end{itemize}
+
+\section{Implémentation attendue dans \texttt{Construct()}}
+\begin{enumerate}
+  \item Création des \textbf{matériaux} (\texttt{G4\_WATER}, \texttt{G4\_Galactic}, etc.).
+  \item Création des \textbf{solids}: \texttt{G4Box} (monde), \texttt{G4Tubs} (eau), \texttt{G4Sphere} ou \texttt{G4Orb} + booléens (microsphère/coquille), \texttt{G4Box} (plans).
+  \item Création des \textbf{logical volumes} et stockage de la \textbf{coquille} dans \texttt{fShellLV}.
+\begin{lstlisting}[language=C++]
+fShellLV = shellLV; // après sa création
+\end{lstlisting}
+  \item Placement via \texttt{G4PVPlacement}:
+\begin{itemize}
+  \item Le cylindre d'eau centré à $z_\text{front}+L/2$.
+  \item La microsphère centrée à $z_\text{front}+\Delta z$ (ou $+\Delta z + r_\text{ext}$ selon l'interprétation).
+  \item Les plans à $z=1~\mathrm{cm}$ et $z=9~\mathrm{cm}$.
+\end{itemize}
+  \item Retourner le \textbf{physVol monde}.
+\end{enumerate}
+
+\section{Utilisation prévue de \texttt{GetShellLV()}}
+\begin{itemize}
+  \item Attacher un \textbf{SensitiveDetector} à la logique de la \textbf{coquille} (scoring de surface/volume).
+  \item En MT, l'attachement de SD se fait classiquement dans \texttt{ActionInitialization::Build()} (workers) via \texttt{G4SDManager}.
+  \item Le pointeur sur LV reste valable (les LV sont partagées). Éviter d'y stocker des états \emph{run-time}.
+\end{itemize}
+
+\section{Bonnes pratiques et pièges}
+\begin{itemize}
+  \item \textbf{Unités}: toujours multiplier les constantes par \texttt{um}, \texttt{mm}, \texttt{cm} (CLHEP).
+  \item \textbf{Demi-longueurs}: \texttt{G4Box}/\texttt{G4Tubs} utilisent des demi-dimensions (penser à $\frac{L}{2}$).
+  \item \textbf{Nommer} chaque LV/PV (utile pour le débogage et le \emph{logical volume store}).
+  \item Activer \textbf{vérification des recouvrements} (\texttt{checkOverlaps=true}) sur \texttt{G4PVPlacement}.
+  \item Définir des \textbf{visAttributes} pour la visualisation.
+  \item Éviter d'appeler \texttt{GetShellLV()} avant que \texttt{Construct()} ait initialisé \texttt{fShellLV} (sinon \texttt{nullptr}).
+\end{itemize}
+
+\section{Extension possible}
+\begin{itemize}
+  \item Gestion de \textbf{coupes de production} par \texttt{G4Region} attachée au cylindre d'eau (utile pour photons/e$^{-}$ à basse énergie).
+  \item Définir la \textbf{microsphère} (cœur) et la \textbf{coquille} comme LV distinctes (matériaux différents), la coquille étant la cible de scoring (ici exposée via \texttt{fShellLV}).
+\end{itemize}
+
+\section{Résumé}
+Le header fixe clairement la \emph{spécification géométrique}: un cylindre d'eau dont la face d'entrée est à $z=10$~cm, une microsphère quasi en surface (à $+2$~mm dans l'eau) avec une coquille mince, et deux plans de comptage dans le vide. La méthode \texttt{Construct()} devra convertir proprement les unités, positionner les centres (en prenant garde aux demi-longueurs), initialiser \texttt{fShellLV}, et retourner le monde. Cette structure est adaptée au scoring sur la coquille et aux mesures en amont/aval via les plans.
+\end{document}
